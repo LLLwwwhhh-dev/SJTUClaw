@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>claw</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--canvas:#faf9f5;--surface-card:#efe9de;--surface-dark:#181715;--surface-dark-soft:#1f1e1b;--surface-dark-elevated:#252320;--primary:#cc785c;--primary-active:#a9583e;--ink:#141413;--body:#3d3d3a;--muted:#6c6a64;--on-dark:#faf9f5;--on-dark-soft:#a09d96;--error:#c64545;--success:#5db872;--hairline:#e6dfd8;--rounded-md:8px;--rounded-lg:12px;--rounded-pill:9999px;--ff-serif:"Cormorant Garamond","Times New Roman",serif;--ff-sans:"Inter",-apple-system,sans-serif;--ff-mono:"JetBrains Mono",monospace}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--ff-sans);font-size:14px;font-weight:400;color:var(--body);background:var(--canvas);height:100vh;overflow:hidden}
+.app{display:flex;height:100vh}
+/*鈹€鈹€ sidebar 鈹€鈹€*/
+.sidebar{width:280px;background:var(--surface-dark);color:var(--on-dark);display:flex;flex-direction:column;flex-shrink:0;overflow-y:auto}
+.sb-header{padding:16px 14px 10px;border-bottom:1px solid var(--surface-dark-elevated)}
+.sb-header h1{font-family:var(--ff-serif);font-size:22px;font-weight:400;letter-spacing:-0.3px;color:var(--on-dark)}
+.sb-header .model{font-size:11px;color:var(--on-dark-soft);margin-top:2px}
+.sb-sections{padding:8px 10px;border-bottom:1px solid var(--surface-dark-elevated)}
+.sb-sect{margin-bottom:4px}
+.sb-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--rounded-md);cursor:pointer;font-size:13px;transition:background .12s;color:var(--on-dark-soft)}
+.sb-row:hover{background:var(--surface-dark-elevated)}
+.sb-row.active{background:var(--surface-dark-elevated);color:var(--on-dark)}
+.sb-row .ico{font-size:14px;width:20px;text-align:center}
+.sb-row .label{flex:1;font-size:13px}
+.sb-row .val{font-size:11px;color:var(--on-dark-soft)}
+.sb-row.active .val{color:var(--on-dark-soft)}
+.sb-ws{padding:0 10px 6px;margin-top:-2px}
+.sb-ws input{width:100%;font-family:var(--ff-mono);font-size:11px;padding:4px 8px;background:var(--surface-dark-elevated);color:var(--on-dark);border:1px solid var(--surface-dark-soft);border-radius:var(--rounded-md);outline:none}
+.sb-ws input:focus{border-color:var(--primary)}
+.sb-ws .ws-btns{display:flex;gap:4px;margin-top:4px}
+.sb-ws button{font-size:10px;padding:3px 8px;background:var(--surface-dark-elevated);color:var(--on-dark-soft);border:none;border-radius:var(--rounded-md);cursor:pointer}
+.sb-ws button:hover{color:var(--on-dark)}
+.sb-sessions{padding:8px 10px;flex-shrink:0;border-bottom:1px solid var(--surface-dark-elevated)}
+.sb-sessions .sess-title{font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:1px;color:var(--on-dark-soft);padding:0 10px 6px}
+.sb-sess-item{display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:var(--rounded-md);cursor:pointer;font-size:12px;color:var(--on-dark-soft);transition:background .12s}
+.sb-sess-item:hover{background:var(--surface-dark-elevated)}
+.sb-sess-item.active{background:var(--surface-dark-elevated);color:var(--on-dark)}
+.sb-sess-item .ss-dot{width:5px;height:5px;border-radius:50%;background:var(--on-dark-soft)}
+.sb-sess-item.active .ss-dot{background:var(--primary)}
+.sb-sess-item .ss-label{flex:1}
+.sb-sess-item .ss-x{opacity:0;background:none;border:none;color:var(--on-dark-soft);cursor:pointer;font-size:12px}
+.sb-sess-item:hover .ss-x{opacity:1}
+.sb-sess-item .ss-x:hover{color:var(--error)}
+.sb-new{padding:4px 20px 12px}
+.sb-new button{width:100%;font-size:12px;padding:6px 0;background:var(--primary);color:#fff;border:none;border-radius:var(--rounded-md);cursor:pointer}
+.sb-new button:hover{background:var(--primary-active)}
+/*鈹€鈹€ main 鈹€鈹€*/
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{height:44px;display:flex;align-items:center;padding:0 20px;border-bottom:1px solid var(--hairline);flex-shrink:0}
+.topbar .t-title{font-family:var(--ff-serif);font-size:16px;color:var(--ink)}
+.panel{flex:1;overflow-y:auto;display:none;padding:16px 20px}
+.panel.active{display:flex;flex-direction:column}
+.panel-empty{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);font-family:var(--ff-serif);font-size:18px;font-style:italic}
+/*鈹€鈹€ chat 鈹€鈹€*/
+.chat-msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:720px;width:100%;margin:0 auto}
+.msg-user{text-align:right}.msg-assistant{text-align:left}.msg-tool{text-align:left;font-size:12px}
+.msg-bubble{display:inline-block;text-align:left;padding:10px 16px;border-radius:var(--rounded-lg);font-size:14px;line-height:1.6;word-break:break-word;white-space:pre-wrap}
+.msg-user .msg-bubble{background:var(--surface-card);color:var(--ink);max-width:85%}
+.msg-assistant .msg-bubble{background:var(--canvas);color:var(--body);max-width:100%;border:1px solid var(--hairline)}
+.msg-assistant .msg-bubble h1,.msg-assistant .msg-bubble h2,.msg-assistant .msg-bubble h3{font-family:var(--ff-serif);margin:12px 0 6px;font-weight:500;line-height:1.3}
+.msg-assistant .msg-bubble h1{font-size:18px}.msg-assistant .msg-bubble h2{font-size:16px}.msg-assistant .msg-bubble h3{font-size:14px}
+.msg-assistant .msg-bubble p{margin:4px 0}
+.msg-assistant .msg-bubble ul,.msg-assistant .msg-bubble ol{padding-left:20px;margin:6px 0}
+.msg-assistant .msg-bubble li{margin:2px 0}
+.msg-assistant .msg-bubble code{font-family:var(--ff-mono);font-size:12px;background:var(--surface-dark);color:var(--on-dark);padding:1px 5px;border-radius:3px}
+.msg-assistant .msg-bubble pre{background:var(--surface-dark);color:var(--on-dark);padding:10px 14px;border-radius:var(--rounded-md);overflow-x:auto;margin:8px 0;font-family:var(--ff-mono);font-size:12px;line-height:1.5}
+.msg-assistant .msg-bubble pre code{background:none;color:inherit;padding:0;border-radius:0}
+.msg-assistant .msg-bubble table{border-collapse:collapse;margin:8px 0;font-size:13px;width:100%}
+.msg-assistant .msg-bubble th,.msg-assistant .msg-bubble td{border:1px solid var(--hairline);padding:6px 10px;text-align:left}
+.msg-assistant .msg-bubble th{background:var(--surface-card);font-weight:500}
+.msg-assistant .msg-bubble blockquote{border-left:3px solid var(--primary);padding-left:12px;margin:8px 0;color:var(--muted)}
+.msg-assistant .msg-bubble a{color:var(--primary);text-decoration:underline}
+.msg-assistant .msg-bubble hr{border:none;border-top:1px solid var(--hairline);margin:12px 0}
+.msg-assistant .msg-bubble strong{font-weight:600}
+.msg-assistant .msg-bubble em{font-style:italic}
+.msg-tool .msg-bubble{background:var(--surface-dark-soft);color:var(--on-dark-soft);font-family:var(--ff-mono);font-size:11px;max-width:100%}
+.msg-sender{font-size:11px;font-weight:500;color:var(--muted);margin-bottom:2px}
+.chat-input{padding:12px 20px 16px;border-top:1px solid var(--hairline);flex-shrink:0}
+.ci-row{display:flex;gap:8px;max-width:720px;margin:0 auto}
+.ci-row input[type="text"]{flex:1;font-family:var(--ff-sans);font-size:14px;padding:8px 12px;border:1px solid var(--hairline);border-radius:var(--rounded-md);background:var(--canvas);color:var(--ink);outline:none;height:38px}
+.ci-row input[type="text"]:focus{border-color:var(--primary)}
+.ci-row button{font-family:var(--ff-sans);font-size:13px;font-weight:500;background:var(--primary);color:#fff;border:none;border-radius:var(--rounded-md);padding:0 18px;cursor:pointer;height:38px}
+.ci-row button:hover{background:var(--primary-active)}
+.ci-row button:disabled{background:#e6dfd8;color:var(--muted)}
+.ci-file{display:flex;align-items:center;justify-content:center;width:38px;height:38px;border:1px solid var(--hairline);border-radius:var(--rounded-md);cursor:pointer;font-size:16px;color:var(--muted);background:var(--canvas)}
+.ci-file:hover{border-color:var(--primary)}.ci-file input{display:none}
+/*鈹€鈹€ tasks 鈹€鈹€*/
+.task-form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding:12px;background:var(--surface-card);border-radius:var(--rounded-lg);max-width:720px}
+.task-form input,.task-form select{padding:6px 8px;border:1px solid var(--hairline);border-radius:var(--rounded-md);background:var(--canvas);font-size:12px;outline:none;height:32px}
+.task-form input:focus,.task-form select:focus{border-color:var(--primary)}
+.task-form button{font-size:12px;font-weight:500;background:var(--primary);color:#fff;border:none;border-radius:var(--rounded-md);padding:0 14px;cursor:pointer;height:32px}
+.task-card{background:var(--canvas);border:1px solid var(--hairline);border-radius:var(--rounded-lg);padding:12px 14px;margin-bottom:8px;max-width:720px}
+.task-config-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+.task-config-row label{font-size:11px;color:var(--muted);white-space:nowrap}
+.task-config-row input[type="date"]{width:128px;font-size:11px;font-family:var(--ff-mono);padding:6px 8px;border:1px solid var(--hairline);border-radius:var(--rounded-md);background:var(--canvas);outline:none;height:32px}
+.task-config-row input[type="time"]{width:96px;font-size:11px;font-family:var(--ff-mono);padding:6px 8px;border:1px solid var(--hairline);border-radius:var(--rounded-md);background:var(--canvas);outline:none;height:32px}
+.task-config-row input[type="number"]{width:64px;font-size:11px;font-family:var(--ff-mono)}
+.task-config-row select{font-size:12px;height:32px}
+.task-config-row input:focus,.task-config-row select:focus{border-color:var(--primary)}
+.t-type-badge{padding:2px 8px;border-radius:var(--rounded-pill);font-size:10px;font-weight:500;white-space:nowrap;margin-right:4px}
+.t-type-once{background:#f0e6d2;color:#8b6914}.t-type-interval{background:#d6e8f5;color:#1e5a9e}.t-type-daily{background:#dcebd8;color:#3a6b35}
+.t-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.t-id{font-family:var(--ff-mono);font-size:11px;color:var(--muted)}.t-status{padding:1px 6px;border-radius:var(--rounded-pill);font-size:10px;font-weight:500}
+.ts-pending{background:var(--hairline);color:var(--muted)}.ts-completed{background:#5db87222;color:var(--success)}.ts-cancelled{background:#c6454522;color:var(--error)}
+.t-content{font-size:13px;margin-bottom:2px}.t-meta{font-size:11px;color:var(--muted);display:flex;gap:12px}
+/*鈹€鈹€ workspace 鈹€鈹€*/
+.ws-card{max-width:720px;background:var(--canvas);border:1px solid var(--hairline);border-radius:var(--rounded-lg);padding:16px;margin-bottom:12px}
+.ws-card h3{font-family:var(--ff-serif);font-size:16px;font-weight:400;margin-bottom:8px}
+.ws-path{font-family:var(--ff-mono);font-size:12px;color:var(--muted);margin-bottom:8px}
+.ws-set{display:flex;gap:8px}
+.ws-set input{flex:1;font-size:12px;padding:6px 8px;border:1px solid var(--hairline);border-radius:var(--rounded-md);background:var(--canvas);outline:none;height:32px}
+.ws-set input:focus{border-color:var(--primary)}
+.ws-set button{font-size:12px;font-weight:500;background:var(--primary);color:#fff;border:none;border-radius:var(--rounded-md);padding:0 12px;cursor:pointer;height:32px}
+.ws-files{font-family:var(--ff-mono);font-size:12px;color:var(--muted)}
+.ws-files .wf-item{padding:2px 0}.wf-dir{color:var(--primary)}
+/*鈹€鈹€ shell 鈹€鈹€*/
+.sh-card{max-width:720px;background:var(--canvas);border:1px solid var(--hairline);border-radius:var(--rounded-lg);padding:16px;margin-bottom:12px}
+.sh-card h3{font-family:var(--ff-serif);font-size:16px;font-weight:400;margin-bottom:8px}
+.sh-status{font-size:13px;margin-bottom:8px}.sh-status .running{color:var(--success)}
+.sh-output{font-family:var(--ff-mono);font-size:12px;background:var(--surface-dark);color:var(--on-dark);padding:10px;border-radius:var(--rounded-md);max-height:300px;overflow-y:auto;white-space:pre-wrap;margin-bottom:8px}
+.sh-cmd{display:flex;gap:8px}
+.sh-cmd input{flex:1;font-size:12px;padding:6px 8px;border:1px solid var(--hairline);border-radius:var(--rounded-md);background:var(--canvas);outline:none;height:32px;font-family:var(--ff-mono)}
+.sh-cmd input:focus{border-color:var(--primary)}
+.sh-cmd button{font-size:12px;font-weight:500;background:var(--primary);color:#fff;border:none;border-radius:var(--rounded-md);padding:0 12px;cursor:pointer;height:32px}
+/*鈹€鈹€ downloads 鈹€鈹€*/
+.dl-item{max-width:720px;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--canvas);border:1px solid var(--hairline);border-radius:var(--rounded-md);margin-bottom:6px}
+.dl-item .dl-name{flex:1;font-size:13px;font-family:var(--ff-mono)}
+.dl-item .dl-btn{font-size:11px;font-weight:500;background:var(--primary);color:#fff;border:none;border-radius:var(--rounded-md);padding:4px 10px;cursor:pointer;text-decoration:none}
+/*鈹€鈹€ toast 鈹€鈹€*/
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--error);color:#fff;padding:8px 16px;border-radius:var(--rounded-md);font-size:13px;z-index:100;animation:fadeIn .2s}@keyframes fadeIn{from{opacity:0;transform:translateX(-50%) translateY(8px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+.loading{display:inline-block;width:16px;height:16px;border:2px solid var(--hairline);border-top-color:var(--primary);border-radius:50%;animation:spin .6s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.approval-card{max-width:720px;margin:8px auto;padding:12px 16px;background:#fff3e0;border:1px solid var(--primary);border-radius:var(--rounded-lg);font-size:13px}
+.ap-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ap-head .ap-badge{background:var(--primary);color:#fff;font-size:11px;font-weight:500;padding:2px 8px;border-radius:var(--rounded-pill)}
+.ap-head .ap-tool{font-family:var(--ff-mono);font-size:12px;color:var(--ink)}
+.ap-detail{font-size:12px;color:var(--muted);margin-bottom:8px;font-family:var(--ff-mono)}
+.ap-actions{display:flex;gap:6px}
+.ap-actions button{font-size:12px;font-weight:500;padding:5px 14px;border:none;border-radius:var(--rounded-md);cursor:pointer}
+.ap-approve{background:var(--success);color:#fff}
+.ap-deny{background:var(--error);color:#fff}
+.ap-actions input{flex:1;font-size:12px;padding:4px 8px;border:1px solid var(--hairline);border-radius:var(--rounded-md);outline:none}
+.ap-desc{font-size:12px;color:var(--body);margin-bottom:6px;line-height:1.5}
+
+/* file preview sidebar */
+.main-inner{display:flex;flex:1;min-height:0}
+.main-content{flex:1;display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.file-preview{width:0;overflow:hidden;background:var(--surface-dark);border-left:1px solid var(--surface-dark-elevated);display:flex;flex-direction:column;transition:width .2s ease;flex-shrink:0}
+.file-preview.open{width:420px}
+.fp-header{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--surface-dark-elevated);flex-shrink:0}
+.fp-header .fp-name{flex:1;font-family:var(--ff-mono);font-size:12px;color:var(--on-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fp-header .fp-close{background:none;border:none;color:var(--on-dark-soft);cursor:pointer;font-size:16px;padding:2px 6px;border-radius:4px}
+.fp-header .fp-close:hover{color:var(--on-dark);background:var(--surface-dark-elevated)}
+.fp-body{flex:1;overflow:auto;padding:0;font-family:var(--ff-mono);font-size:12px;counter-reset:line}
+.fp-body .fp-line{display:flex;min-height:20px}
+.fp-body .fp-ln{flex-shrink:0;width:40px;text-align:right;padding:2px 8px 2px 4px;color:var(--on-dark-soft);font-size:11px;user-select:none;background:var(--surface-dark-soft);border-right:1px solid var(--surface-dark-elevated)}
+.fp-body .fp-code{flex:1;padding:2px 12px;white-space:pre;color:var(--on-dark)}
+.fp-body .fp-empty{color:var(--on-dark-soft);font-style:italic;padding:20px;text-align:center}
+.fp-topbar-btn{background:none;border:none;color:var(--muted);cursor:pointer;font-size:13px;margin-left:auto;padding:4px 8px;border-radius:var(--rounded-md)}
+.fp-topbar-btn:hover{color:var(--ink);background:var(--hairline)}
+.fp-topbar-btn.active{color:var(--primary)}
+/* file link in chat */
+.msg a.file-link{color:var(--primary);text-decoration:none;font-family:var(--ff-mono);font-size:12px;border-bottom:1px dashed var(--primary)}
+.msg a.file-link:hover{color:var(--primary-active)}
+
+
+/* -- file tree -- */
+.file-tree{font-family:var(--ff-mono);font-size:12px;user-select:none}
+.ft-item{display:flex;align-items:center;gap:6px;padding:3px 8px;border-radius:4px;cursor:pointer;color:var(--body);transition:background .1s}
+.ft-item:hover{background:var(--hairline)}
+.ft-arrow{width:16px;font-size:10px;color:var(--muted);flex-shrink:0;text-align:center;transition:transform .15s}
+.ft-arrow.expanded{transform:rotate(90deg)}
+.ft-icon{font-size:13px;flex-shrink:0}
+.ft-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ft-size{font-size:10px;color:var(--muted);margin-left:auto;flex-shrink:0}
+.ft-children{padding-left:16px;display:none}
+.ft-children.open{display:block}
+.ft-empty{color:var(--muted);font-style:italic;padding:8px}
+.ft-sel{background:var(--surface-card)}
+/* shell panel */
+.sh-desc{font-size:13px;color:var(--body);margin-bottom:12px;line-height:1.6}
+.sh-desc code{font-family:var(--ff-mono);font-size:12px;background:var(--hairline);padding:1px 5px;border-radius:3px}
+.sh-cwd{font-family:var(--ff-mono);font-size:11px;color:var(--muted);margin-bottom:8px}
+/* task session select */
+.task-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.task-row label{font-size:11px;color:var(--muted);white-space:nowrap}
+
+
+/* attachment chips */
+.att-bar{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 8px;max-width:720px;margin:0 auto}
+.att-chip{display:flex;align-items:center;gap:4px;padding:3px 8px;background:var(--surface-card);border:1px solid var(--hairline);border-radius:var(--rounded-pill);font-size:11px;cursor:default}
+.att-chip .att-name{max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--ff-mono)}
+.att-chip .att-size{color:var(--muted)}
+.att-chip .att-rm{color:var(--muted);cursor:pointer;margin-left:2px;font-weight:bold}
+.att-chip .att-rm:hover{color:var(--error)}
+.att-chip .att-pv{cursor:pointer;color:var(--primary);margin-left:2px}
+.att-chip .att-pv:hover{text-decoration:underline}
+.msg-att{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.msg-att a.att-badge{display:inline-flex;align-items:center;gap:3px;padding:2px 8px;background:var(--primary);color:#fff;border-radius:var(--rounded-pill);font-size:10px;text-decoration:none;cursor:pointer}
+.msg-att a.att-badge:hover{background:var(--primary-active)}
+
+
+.fp-resize{width:4px;cursor:col-resize;background:transparent;flex-shrink:0;transition:background .15s}
+.fp-resize:hover,.fp-resize.active{background:var(--primary)}
+
+</style>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <div class="sb-header"><h1>claw</h1><div class="model">deepseek-chat</div></div>
+  <div class="sb-sections">
+    <div class="sb-row active" data-panel="chat" onclick="selPanel('chat')"><span class="ico">聊天</span><span class="label">Chat</span><span class="val" id="stChat">0 msg</span></div>
+    <div class="sb-row" data-panel="tasks" onclick="selPanel('tasks')"><span class="ico">任务</span><span class="label">Tasks</span><span class="val" id="stTasks">-</span></div>
+    <div class="sb-row" data-panel="workspace" onclick="selPanel('workspace')"><span class="ico">工作区</span><span class="label">Workspace</span><span class="val" id="stWs">not set</span></div>
+    <div class="sb-row" data-panel="shell" onclick="selPanel('shell')"><span class="ico">终端</span><span class="label">Shell</span><span class="val" id="stShell">idle</span></div>
+    <div class="sb-row" data-panel="downloads" onclick="selPanel('downloads')"><span class="ico">下载</span><span class="label">Downloads</span><span class="val" id="stDl">-</span></div>
+    <div class="sb-row" data-panel="skills" onclick="selPanel('skills')"><span class="ico">技能</span><span class="label">Skills</span><span class="val" id="stSkills">-</span></div>
+    <div class="sb-row" data-panel="memory" onclick="selPanel('memory')"><span class="ico">记忆</span><span class="label">Memory</span><span class="val" id="stMem">-</span></div>
+  </div>
+  <div class="sb-sessions" id="sessionList">
+    <div class="sess-title">Sessions</div>
+  </div>
+  <div class="sb-new"><button onclick="newSession()">+ New session</button></div>
+</aside>
+<main class="main">
+  <div class="main-inner">
+  <div class="main-content">
+  <div class="topbar"><span class="t-title" id="panelTitle">Chat</span><button class="fp-topbar-btn" id="fpToggle" onclick="toggleFilePreview()" title="Toggle file preview" style="display:none">&#9776;</button></div>
+
+  <div class="panel active" id="pnl-chat">
+    <div class="chat-msgs" id="chatMsgs"><div class="panel-empty">Send a message to start</div></div>
+    <div class="chat-input">
+      <div class="att-bar" id="attachBar"></div>
+      <div class="ci-row">
+        <label class="ci-file" title="Attach files">📎<input type="file" id="fileInput" onchange="uploadFile(this.files[0])" multiple></label>
+        <input type="text" id="msgInput" placeholder="Type a message..." onkeydown="if(event.key==='Enter')sendMsg()" autofocus>
+        <button id="sendBtn" onclick="sendMsg()">Send</button><button id="stopBtn" onclick="stopAgent()" style="display:none;background:var(--error)">Stop</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" id="pnl-tasks">
+    <div class="task-form">
+      <div class="task-row">
+        <input type="text" id="taskContent" placeholder="Task content..." style="min-width:180px">
+        <select id="taskType" onchange="onTaskTypeChange()"><option value="once">一次性执行</option><option value="interval">间隔执行</option><option value="daily">每日定时</option></select>
+        <button onclick="createTask()">Create</button>
+      </div>
+      <div class="task-config-row" id="cfgOnce">
+        <label>执行时间</label><input type="date" id="taskDate"><input type="time" id="taskTimeOnce" value="14:00">
+      </div>
+      <div class="task-config-row" id="cfgInterval" style="display:none">
+        <label>每隔</label><input type="number" id="taskInterval" value="30" min="1" max="1440"><select id="taskUnit"><option value="min">分钟</option><option value="hr">小时</option></select>
+      </div>
+      <div class="task-config-row" id="cfgDaily" style="display:none">
+        <label>每天</label><input type="time" id="taskTimeDaily" value="09:00">
+      </div>
+      <div class="task-row"><label>Session</label><select id="taskSession" style="width:120px;font-size:12px;height:32px"><option value="default">default</option></select></div>
+    </div>
+    <div id="taskList"></div>
+  </div>
+
+  <div class="panel" id="pnl-workspace">
+    <div class="ws-card">
+      <h3>Workspace</h3>
+      <div class="sh-desc">The workspace is the sandbox where the agent reads, writes, and executes files. All file paths in Chat are resolved relative to this directory.</div>
+      <div class="ws-path" id="wsPath">Not set</div>
+      <div class="ws-set"><input type="text" id="wsInput" placeholder="/path/to/workspace"><button onclick="setWorkspace()">Set</button></div>
+    </div>
+    <div class="ws-card">
+      <h3>File Browser</h3>
+      <div class="sh-cwd" id="wsCwd" style="display:none"></div>
+      <div class="file-tree" id="wsTree"><div class="ft-empty" id="wsTreeEmpty">Set a workspace above to browse files</div></div>
+    </div>
+  </div>
+
+  <div class="panel" id="pnl-shell">
+    <div class="sh-card">
+      <h3>Shell</h3>
+      <div class="sh-desc">A persistent Bash shell in the workspace. The agent uses <code>/run &lt;cmd&gt;</code> in Chat to execute commands. You can also run commands directly here.</div>
+      <div class="sh-cwd" id="shCwd"></div>
+      <div class="sh-status" id="shStatus">No active shell &mdash; start one by sending a message in Chat</div>
+      <div class="sh-output" id="shOutput"></div>
+      <div class="sh-cmd"><input type="text" id="shCmd" placeholder="command..." onkeydown="if(event.key==='Enter')runShell()"><button onclick="runShell()">Run</button></div>
+    </div>
+  </div>
+
+  <div class="panel" id="pnl-downloads">
+    <div class="ws-card"><h3>Downloads</h3><div id="dlList"><div style="color:var(--muted);font-style:italic">No downloads yet</div></div></div>
+  </div>
+
+  <div class="panel" id="pnl-skills">
+    <div class="ws-card"><h3>Available Skills</h3><div id="skillList"><div class="loading"></div></div></div>
+    <div class="ws-card" id="skillDetailCard" style="display:none">
+      <h3 id="skillDetailTitle">Skill Detail</h3>
+      <div class="ws-path" id="skillDetailDesc"></div>
+      <div id="skillDetailBody" style="font-size:13px;max-height:400px;overflow-y:auto;white-space:pre-wrap;background:var(--surface-dark);color:var(--on-dark);padding:12px;border-radius:var(--rounded-md);margin-bottom:12px"></div>
+      <div class="ws-set">
+        <input type="text" id="skillTaskInput" placeholder="Enter your task..." style="flex:1;font-size:13px">
+        <button onclick="useSkill()">Use Skill</button>
+      </div>
+    </div>
+  </div>
+  <div class="panel" id="pnl-memory">
+    <div class="ws-card">
+      <h3>Memory</h3>
+      <div class="ws-set" style="margin-bottom:10px">
+        <input type="text" id="memInput" placeholder="Add a memory..." style="flex:1;font-size:13px" onkeydown="if(event.key==='Enter')addMemory()">
+        <button onclick="addMemory()">Add</button>
+      </div>
+      <div id="memList"><div class="loading"></div></div>
+    </div>
+  </div>
+  </div><!-- /main-content -->
+  <div class="fp-resize" id="fpResize" onmousedown="startResize(event)"></div>
+  <div class="file-preview" id="filePreview">
+    <div class="fp-header"><span class="fp-name" id="fpName">--</span><button class="fp-close" onclick="closeFilePreview()">&times;</button></div>
+    <div class="fp-body" id="fpBody"><div class="fp-empty">Click a file path in chat to preview</div></div>
+  </div>
+  </div><!-- /main-inner -->
+</main>
+</div>
+<script>
+const API="";let currentSession="default",isNewSession=false,currentController=null,previewPath="",currentPanel="chat",loading=false,attachments=[],downloads=[];
+
+async function api(m,p,b,s){const o={method:m,headers:{"Content-Type":"application/json"}};if(s)o.signal=s;if(b)o.body=JSON.stringify(b);const r=await fetch(API+p,o);if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.error||"HTTP "+r.status)}return r.json()}
+function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3000)}
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+
+function selPanel(p){
+  currentPanel=p;
+  if(p==="memory")loadMemories();document.querySelectorAll(".sb-row").forEach(e=>e.classList.toggle("active",e.dataset.panel===p));
+  document.querySelectorAll(".panel").forEach(e=>e.classList.toggle("active",e.id==="pnl-"+p));
+  document.getElementById("panelTitle").textContent=p.charAt(0).toUpperCase()+p.slice(1);
+  if(p==="chat")loadMessages();if(p==="tasks"){document.getElementById("taskDate").value=new Date().toISOString().slice(0,10);loadTasks()}if(p==="workspace")loadWorkspace();if(p==="shell")loadShell();if(p==="downloads")loadDownloads();if(p==="skills")loadSkills()
+}
+
+// 鈹€鈹€ sessions 鈹€鈹€
+async function loadSessions(){try{const d=await api("GET","/sessions");const l=document.getElementById("sessionList");if(!d.sessions.length){l.innerHTML='<div class="sess-title">Sessions</div><div style="padding:4px 10px;font-size:11px;color:var(--on-dark-soft)">No sessions</div>';return}l.innerHTML='<div class="sess-title">Sessions</div>'+d.sessions.map(s=>`<div class="sb-sess-item${s.session_id===currentSession?' active':''}" onclick="switchSession('${s.session_id}')"><div class="ss-dot"></div><div class="ss-label">${esc(s.title||s.session_id)}</div><div style="font-size:10px;color:var(--on-dark-soft)">${s.message_count}m</div><button class="ss-x" onclick="event.stopPropagation();deleteSession('${s.session_id}')">x</button></div>`).join("")}catch(e){}}
+async function newSession(){try{const d=await api("POST","/sessions",{title:"新会话"});currentSession=d.session_id;isNewSession=true;await loadSessions();selPanel("chat");document.getElementById("msgInput").focus()}catch(e){toast("Create failed")}}
+async function switchSession(id){if(currentController){currentController.abort();currentController=null;loading=false;document.getElementById("sendBtn").disabled=false;document.getElementById("stopBtn").style.display="none"}try{await api("POST","/sessions/switch",{session_id:id})}catch(e){}currentSession=id;attachments=[];renderAttachments();await loadSessions();if(currentPanel==="chat")loadMessages()}
+async function deleteSession(id){if(!confirm("Delete?"))return;if(currentController){currentController.abort();currentController=null;loading=false}try{await api("POST","/sessions/delete",{session_id:id})}catch(e){}if(currentSession===id){try{const r=await api("GET","/sessions");currentSession=r.sessions[0]?.session_id||"default"}catch(e){currentSession="default"}}await loadSessions();await loadMessages()}
+
+// 鈹€鈹€ chat 鈹€鈹€
+async function loadMessages(){try{const da=await api("GET","/attachments?session_id="+currentSession);attachments=da.attachments||[];renderAttachments();const d=await api("GET","/messages?session_id="+currentSession);const chat=document.getElementById("chatMsgs");document.getElementById("stChat").textContent=(d.message_count||0)+" msg";if(!d.messages||!d.messages.length){chat.innerHTML='<div class="panel-empty">Session <b>'+esc(currentSession)+'</b></div>';return}chat.innerHTML=d.messages.map(m=>m.role==="tool"?msgHtml("tool",m.content):msgHtml(m.role,m.content)).join("");chat.scrollTop=chat.scrollHeight}catch(e){}}
+// msgHtml defined below with markdown support
+async function sendMsg(){
+  const input=document.getElementById("msgInput");
+  const msg=input.value.trim();
+  if(!msg||loading)return;
+  input.value="";
+  loading=true;
+  document.getElementById("sendBtn").disabled=true;
+  document.getElementById("stopBtn").style.display="inline-block";
+  const chat=document.getElementById("chatMsgs");
+  if(chat.querySelector(".panel-empty"))chat.innerHTML="";
+  chat.innerHTML+=msgHtml("user",msg);
+  chat.scrollTop=chat.scrollHeight;
+
+  // 创建 streaming 消息容器
+  const streamDiv=document.createElement("div");
+  streamDiv.className="msg msg-assistant";
+  const bubble=document.createElement("div");
+  bubble.className="msg-bubble";
+  bubble.innerHTML='<div class="loading"></div> <span style="font-size:12px;color:var(--muted)">thinking...</span>';
+  streamDiv.appendChild(bubble);
+  chat.appendChild(streamDiv);
+  chat.scrollTop=chat.scrollHeight;
+
+  // tool 状态区
+  let toolStatusDiv=null;
+  let assistantText="";
+  let toolMessages=[];
+  let finalContent="";
+
+  try{
+    if(currentController)currentController.abort();
+    currentController=new AbortController();
+    await loadSkills();
+
+    const response=await fetch("/chat/stream",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({message:msg,session_id:currentSession}),
+      signal:currentController.signal
+    });
+
+    if(!response.ok){
+      const err=await response.json().catch(()=>({error:"HTTP "+response.status}));
+      throw new Error(err.error||"HTTP "+response.status);
+    }
+
+    const reader=response.body.getReader();
+    const decoder=new TextDecoder();
+    let buffer="";
+
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      const lines=buffer.split("\n");
+      buffer=lines.pop()||"";
+
+      for(const line of lines){
+        if(!line.startsWith("data: "))continue;
+        try{
+          const event=JSON.parse(line.slice(6));
+          switch(event.type){
+            case "token":
+              assistantText+=event.content;
+              // 用 marked 实时渲染
+              if(typeof marked!=="undefined"){
+                bubble.innerHTML=marked.parse(assistantText,{breaks:true,gfm:true});
+              }else{
+                bubble.textContent=assistantText;
+              }
+              chat.scrollTop=chat.scrollHeight;
+              break;
+
+            case "tool_start":
+              if(!toolStatusDiv){
+                toolStatusDiv=document.createElement("div");
+                toolStatusDiv.style.cssText="font-size:11px;color:var(--muted);margin:4px 0;font-family:var(--ff-mono)";
+                streamDiv.insertBefore(toolStatusDiv,bubble);
+              }
+              toolStatusDiv.innerHTML='<div class="loading" style="display:inline-block;width:10px;height:10px;margin-right:4px"></div> Running: '+esc(event.tool)+'...';
+              chat.scrollTop=chat.scrollHeight;
+              break;
+
+            case "tool_end":
+              if(toolStatusDiv){
+                toolStatusDiv.innerHTML='✓ '+esc(event.tool)+' done';
+                setTimeout(()=>{if(toolStatusDiv)toolStatusDiv.style.display="none"},2000);
+              }
+              // 把 tool 结果存下来，等 final 时一起显示
+              if(event.result_preview){
+                toolMessages.push({tool:event.tool,preview:event.result_preview});
+              }
+              break;
+
+            case "tool_progress":
+              if(toolStatusDiv){
+                const st=event.status==="start"?"Running":"Done";
+                toolStatusDiv.innerHTML=st+': '+esc(event.tool)+' — '+esc((event.detail||"").slice(0,80));
+              }
+              break;
+
+            case "final":
+              finalContent=event.content;
+              // 最终渲染：先显示 tool 消息，再显示 assistant 文本
+              streamDiv.remove();
+              for(const tm of toolMessages){
+                chat.innerHTML+=msgHtml("tool","["+tm.tool+"]: "+tm.preview);
+              }
+              if(assistantText||finalContent){
+                const displayText=assistantText||finalContent;
+                chat.innerHTML+=msgHtml("assistant",displayText);
+              }
+              chat.scrollTop=chat.scrollHeight;
+
+              if(isNewSession){
+                isNewSession=false;
+                const title=msg.slice(0,30)+(msg.length>30?"...":"");
+                try{await api("POST","/sessions/rename",{session_id:currentSession,title})}catch(e){}
+              }
+              await loadSessions();
+              updateDownloads(finalContent||assistantText);
+              // 立即重置状态，隐藏 stop 按钮
+              loading=false;
+              document.getElementById("sendBtn").disabled=false;
+              document.getElementById("stopBtn").style.display="none";
+              document.getElementById("msgInput").focus();
+              console.log("[sendMsg] final — hiding stop button");
+              currentController=null;
+              return;
+
+            case "approval_required":
+              // 保留当前流式内容，在上面插入审批卡片
+              const appCard=document.createElement("div");
+              appCard.innerHTML=approvalHtml(JSON.parse(event.data));
+              streamDiv.parentNode.insertBefore(appCard,streamDiv);
+              chat.scrollTop=chat.scrollHeight;
+              // 不隐藏 stop 按钮，不重置 loading——用户可能点 approve 后继续
+              loading=false;
+              document.getElementById("sendBtn").disabled=false;
+              document.getElementById("stopBtn").style.display="none";
+              document.getElementById("msgInput").focus();
+              currentController=null;
+              return;
+
+            case "error":
+              streamDiv.remove();
+              chat.innerHTML+=msgHtml("assistant","error: "+event.content);
+              chat.scrollTop=chat.scrollHeight;
+              loading=false;
+              document.getElementById("sendBtn").disabled=false;
+              document.getElementById("stopBtn").style.display="none";
+              document.getElementById("msgInput").focus();
+              currentController=null;
+              return;
+          }
+        }catch(parseErr){}
+      }
+    }
+
+    currentController=null;
+  }catch(e){
+    if(e.name!=="AbortError"){
+      streamDiv.remove();
+      chat.innerHTML+=msgHtml("assistant","error: "+e.message);
+    }
+  }finally{
+    loading=false;
+    currentController=null;
+    document.getElementById("sendBtn").disabled=false;
+    document.getElementById("stopBtn").style.display="none";
+    document.getElementById("msgInput").focus();
+  }
+}
+
+// 鈹€鈹€ tasks 鈹€鈹€
+function onTaskTypeChange(){const t=document.getElementById("taskType").value;document.getElementById("cfgOnce").style.display=t==="once"?"flex":"none";document.getElementById("cfgInterval").style.display=t==="interval"?"flex":"none";document.getElementById("cfgDaily").style.display=t==="daily"?"flex":"none"}
+async function createTask(){const content=document.getElementById("taskContent").value.trim();const st=document.getElementById("taskType").value;const sid=document.getElementById("taskSession").value.trim()||"default";if(!content)return toast("Content required");let config={};if(st==="once"){const d=document.getElementById("taskDate").value;const t=document.getElementById("taskTimeOnce").value;if(!d||!t)return toast("Date and time required");config={at:d+"T"+t+":00"}}else if(st==="interval"){const n=parseInt(document.getElementById("taskInterval").value);const u=document.getElementById("taskUnit").value;if(!n||n<1)return toast("Invalid interval");config={interval_minutes:u==="hr"?n*60:n}}else if(st==="daily"){const t=document.getElementById("taskTimeDaily").value;if(!t)return toast("Daily time required");config={daily_at:t}}try{await api("POST","/scheduler/create",{content,schedule_type:st,schedule_config:config,session_id:sid});document.getElementById("taskContent").value="";loadTasks()}catch(e){toast("Create failed")}}
+async function loadTasks(){try{const sd=await api("GET","/sessions");const sel=document.getElementById("taskSession");const cur=sel.value;sel.innerHTML=sd.sessions.map(s=>'<option value="'+s.session_id+'">'+esc(s.title||s.session_id)+'</option>').join("");if([...sel.options].some(o=>o.value===cur))sel.value=cur;const d=await api("POST","/scheduler/list");const list=document.getElementById("taskList");document.getElementById("stTasks").textContent=(d.tasks||[]).length+" tasks";if(!d.tasks||!d.tasks.length){list.innerHTML='<div style="color:var(--muted);font-style:italic">No tasks</div>';return}const now=new Date();const tl={once:"一次性",interval:"间隔",daily:"每日"};const tc={once:"t-type-once",interval:"t-type-interval",daily:"t-type-daily"};list.innerHTML=d.tasks.map(t=>{const h=t.execution_history||[];const hHtml=h.length?`<div style="margin-top:6px;border-top:1px solid var(--hairline);padding-top:6px">${h.map(e=>`<div style="font-size:11px;color:${e.success?'var(--success)':'var(--error)'};font-family:var(--ff-mono)">${e.run_at?.slice(11,19)||'?'} ${e.success?'OK':'FAIL'} ${esc((e.reply||'').slice(0,80))}</div>`).join("")}</div>`:'';const canCancel=t.status==="pending";const nd=new Date(t.next_run);const ov=nd<now&&t.status==="pending"?" color:var(--error)":"";return `<div class="task-card"><div class="t-head"><span class="t-type-badge ${tc[t.schedule_type]||''}">${tl[t.schedule_type]||t.schedule_type}</span><span class="t-id">${t.task_id}</span><span class="t-status ts-${t.status}">${t.status}</span></div><div>${esc(t.content)}</div><div class="t-meta"><span style="${ov}">next: ${(t.next_run||'').slice(0,19)}</span><span>session: ${esc(t.session_id)}</span></div>${canCancel?`<div style="margin-top:6px"><button style="font-size:11px;background:var(--error);color:#fff;border:none;border-radius:4px;padding:2px 8px;cursor:pointer" onclick="cancelTask('${t.task_id}')">Cancel</button></div>`:''}${hHtml}</div>`}).join("")}catch(e){}}
+async function cancelTask(tid){try{await api("POST","/scheduler/cancel",{task_id:tid});loadTasks()}catch(e){toast("Cancel failed")}}
+
+// 鈹€鈹€ workspace 鈹€鈹€
+async function loadWorkspace(){try{const d=await api("GET","/workspace");document.getElementById("wsPath").textContent=d.info||"Not set";document.getElementById("stWs").textContent=d.is_set?d.workspace.split("/").pop()||"WS":"not set";const tree=document.getElementById("wsTree");const empty=document.getElementById("wsTreeEmpty");if(d.is_set){document.getElementById("wsInput").placeholder=d.workspace;empty.style.display="none";await loadFileTree(".")}else{tree.innerHTML="";empty.style.display="block";empty.textContent="Set a workspace above to browse files"}document.getElementById("wsCwd").style.display=d.is_set?"block":"none"}catch(e){document.getElementById("stWs").textContent="error"}}
+async function setWorkspace(){const path=document.getElementById("wsInput").value.trim();if(!path)return toast("Path required");try{await api("POST","/workspace/set",{path});loadWorkspace();toast("Workspace set")}catch(e){toast("Failed: "+e.message)}}
+
+// 鈹€鈹€ shell 鈹€鈹€
+async function loadShell(){try{const wd=await api("GET","/workspace");const cwd=document.getElementById("shCwd");if(wd.is_set){cwd.textContent="cwd: "+wd.workspace}else{cwd.textContent=""}const d=await api("GET","/messages?session_id="+currentSession);const msgs=d.messages||[];const lastShell=msgs.filter(m=>m.role==="tool"&&(m.content.includes("[run_command]")||m.content.includes("[new_shell]"))).pop();const status=document.getElementById("shStatus");status.textContent=lastShell?"Active shell session":"No active shell — start one by sending a message in Chat";status.style.color=lastShell?"var(--success)":"var(--muted)";document.getElementById("stShell").textContent=lastShell?"active":"idle"}catch(e){document.getElementById("stShell").textContent="error"}}
+async function runShell(){const cmd=document.getElementById("shCmd").value.trim();if(!cmd)return;const out=document.getElementById("shOutput");out.textContent+="> "+cmd+"\n";document.getElementById("shCmd").value="";try{const d=await api("POST","/chat",{message:"/run "+cmd,session_id:currentSession});out.textContent+=d.content+"\n";out.scrollTop=out.scrollHeight}catch(e){out.textContent+="Error: "+e.message+"\n"}}
+
+// 鈹€鈹€ downloads 鈹€鈹€
+function updateDownloads(text){if(!text)return;const re=/\/dl\/(\w+)/g;let m;while((m=re.exec(text))!==null){const id=m[1];if(!downloads.find(d=>d.id===id)){downloads.push({id,filename:"file-"+id,time:new Date().toLocaleTimeString()})}}}
+async function loadDownloads(){const list=document.getElementById("dlList");if(!downloads.length){list.innerHTML='<div style="color:var(--muted);font-style:italic">No downloads yet</div>';return}list.innerHTML=downloads.map(d=>`<div class="dl-item"><div class="dl-name">${d.filename}</div><span style="font-size:11px;color:var(--muted)">${d.time}</span><a class="dl-btn" href="/dl/${d.id}" target="_blank">Download</a></div>`).join("");document.getElementById("stDl").textContent=downloads.length+" files"}
+async function uploadFile(file){
+  if(!file)return;
+  const reader=new FileReader();
+  reader.onload=async function(){
+    const b64=reader.result.split(",")[1];
+    try{
+      const d=await api("POST","/attachments/upload",{filename:file.name,data:b64,session_id:currentSession});
+      attachments.push(d);
+      document.getElementById("fileInput").value="";
+      renderAttachments()
+    }catch(e){toast("Upload failed")}
+  };
+  reader.readAsDataURL(file)
+}
+function renderAttachments(){
+  const bar=document.getElementById("attachBar");
+  if(!attachments.length){bar.innerHTML="";return}
+  bar.innerHTML=attachments.map(a=>{
+    const size=a.size>1024?(a.size/1024).toFixed(1)+"K":a.size+"B";
+    return '<span class="att-chip"><span class="att-pv" onclick="openAttachPreview(\''+a.id+'\',\''+escAttr(a.filename)+'\')" title="Preview">📄</span><span class="att-name">'+esc(a.filename)+'</span><span class="att-size">'+size+'</span><span class="att-rm" onclick="removeAttachment(\''+a.id+'\')" title="Remove">×</span></span>'
+  }).join("")
+}
+async function removeAttachment(id){
+  try{await api("POST","/attachments/delete",{session_id:currentSession,id})}catch(e){}
+  attachments=attachments.filter(a=>a.id!==id);
+  renderAttachments()
+}
+function showAttachmentInMsg(filename,id){
+  return '<a class="att-badge" href="javascript:void(0)" onclick="openAttachPreview(\''+id+'\',\''+escAttr(filename)+'\')" title="Preview">📎 '+esc(filename)+'</a>'
+}
+async function openAttachPreview(id,filename){
+  previewPath=filename;
+  document.getElementById("filePreview").classList.add("open");if(resizeStartW>0)document.getElementById("filePreview").style.width=resizeStartW+"px";
+  document.getElementById("fpName").textContent=filename;
+  document.getElementById("fpToggle").style.display="inline-block";
+  const body=document.getElementById("fpBody");
+  body.innerHTML='<div class="fp-empty"><div class="loading"></div></div>';
+  try{
+    const d=await api("GET","/attachments/raw?session_id="+currentSession+"&id="+id);
+    if(!d.content){body.innerHTML='<div class="fp-empty">(empty file)</div>';return}
+    const lines=d.content.split("\n");
+    body.innerHTML=lines.map((l,i)=>'<div class="fp-line"><span class="fp-ln">'+(i+1)+'</span><span class="fp-code">'+esc(l)+'</span></div>').join("");
+  }catch(e){
+    body.innerHTML='<div class="fp-empty" style="color:var(--error)">Failed: '+esc(e.message)+'</div>';
+  }
+}
+
+function approvalHtml(d){
+  const info={new_shell:{desc:"Start a persistent Bash shell in the workspace."},run_command:{desc:"Execute a command in the persistent shell."},update_file:{desc:"Create or modify a file in the workspace."},create_download:{desc:"Generate a download link for a workspace file."}};
+  const toolInfo=info[d.tool]||{desc:"Execute a tool that modifies workspace state."};
+  const argsStr=JSON.stringify(d.args);
+  const argsDisplay=argsStr.length>200?esc(argsStr.slice(0,200))+"...":esc(argsStr);
+  return '<div class="approval-card"><div class="ap-head"><span class="ap-badge">APPROVAL</span><span class="ap-tool">'+esc(d.tool)+'</span></div><div class="ap-desc">'+toolInfo.desc+'</div><div class="ap-detail">'+argsDisplay+'</div><div class="ap-actions"><button class="ap-approve" data-aid="'+escAttr(d.approval_id)+'" onclick="approve(this.dataset.aid)">Approve</button><button class="ap-deny" data-aid="'+escAttr(d.approval_id)+'" onclick="deny(this.dataset.aid)">Deny</button><input type="text" id="reason_'+d.approval_id+'" placeholder="Reason (optional)" style="width:120px"></div></div>'
+}
+async function approve(aid){respondApproval(aid,true)}
+async function deny(aid){respondApproval(aid,false)}
+
+async function respondApproval(aid,approved){
+  const card=document.querySelector(".approval-card");
+  if(card){
+    card.querySelectorAll("button").forEach(b=>b.disabled=true);
+    const act=card.querySelector(".ap-actions");
+    if(act)act.innerHTML='<div class="loading"></div> <span style="font-size:12px;color:var(--muted)">Processing...</span>';
+  }
+  const reason=document.getElementById("reason_"+aid)?.value||"";
+  const chat=document.getElementById("chatMsgs");
+
+  // 创建新的 streaming 容器用于审批后的回复
+  const streamDiv=document.createElement("div");
+  streamDiv.className="msg msg-assistant";
+  const bubble=document.createElement("div");
+  bubble.className="msg-bubble";
+  bubble.innerHTML='<div class="loading"></div> <span style="font-size:12px;color:var(--muted)">resuming...</span>';
+  streamDiv.appendChild(bubble);
+  chat.appendChild(streamDiv);
+  chat.scrollTop=chat.scrollHeight;
+
+  let assistantText="";
+  let toolMessages=[];
+  let toolStatusDiv=null;
+
+  try{
+    if(currentController)currentController.abort();
+    currentController=new AbortController();
+
+    const response=await fetch("/approval/respond/stream",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({approval_id:aid,approved,reason}),
+      signal:currentController.signal
+    });
+
+    if(!response.ok){
+      const err=await response.json().catch(()=>({error:"HTTP "+response.status}));
+      throw new Error(err.error||"HTTP "+response.status);
+    }
+
+    if(card)card.remove();
+
+    const reader=response.body.getReader();
+    const decoder=new TextDecoder();
+    let buffer="";
+
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      const lines=buffer.split("\n");
+      buffer=lines.pop()||"";
+
+      for(const line of lines){
+        if(!line.startsWith("data: "))continue;
+        try{
+          const event=JSON.parse(line.slice(6));
+          switch(event.type){
+            case "token":
+              assistantText+=event.content;
+              if(typeof marked!=="undefined"){
+                bubble.innerHTML=marked.parse(assistantText,{breaks:true,gfm:true});
+              }else{
+                bubble.textContent=assistantText;
+              }
+              chat.scrollTop=chat.scrollHeight;
+              break;
+            case "tool_start":
+              if(!toolStatusDiv){
+                toolStatusDiv=document.createElement("div");
+                toolStatusDiv.style.cssText="font-size:11px;color:var(--muted);margin:4px 0;font-family:var(--ff-mono)";
+                streamDiv.insertBefore(toolStatusDiv,bubble);
+              }
+              toolStatusDiv.innerHTML='<div class="loading" style="display:inline-block;width:10px;height:10px;margin-right:4px"></div> Running: '+esc(event.tool)+'...';
+              chat.scrollTop=chat.scrollHeight;
+              break;
+            case "tool_end":
+              if(toolStatusDiv){toolStatusDiv.innerHTML='\u2713 '+esc(event.tool)+' done';setTimeout(()=>{if(toolStatusDiv)toolStatusDiv.style.display="none"},2000);}
+              if(event.result_preview)toolMessages.push({tool:event.tool,preview:event.result_preview});
+              break;
+            case "final":
+              streamDiv.remove();
+              for(const tm of toolMessages)chat.innerHTML+=msgHtml("tool","["+tm.tool+"]: "+tm.preview);
+              chat.innerHTML+=msgHtml("assistant",assistantText||event.content);
+              chat.scrollTop=chat.scrollHeight;
+              await loadSessions();
+              updateDownloads(event.content||assistantText);
+              currentController=null;
+              return;
+            case "approval_required":
+              streamDiv.remove();
+              chat.innerHTML+=approvalHtml(JSON.parse(event.data));
+              chat.scrollTop=chat.scrollHeight;
+              currentController=null;
+              return;
+            case "error":
+              streamDiv.remove();
+              chat.innerHTML+=msgHtml("assistant","error: "+event.content);
+              chat.scrollTop=chat.scrollHeight;
+              currentController=null;
+              return;
+          }
+        }catch(parseErr){}
+      }
+    }
+    currentController=null;
+  }catch(e){
+    if(e.name!=="AbortError"){
+      streamDiv.remove();
+      chat.innerHTML+=msgHtml("assistant","error: "+e.message);
+      if(card){
+        card.querySelectorAll("button").forEach(b=>b.disabled=false);
+        const act=card.querySelector(".ap-actions");
+        if(act)act.innerHTML='<button class="ap-approve" data-aid="'+escAttr(aid)+'" onclick="approve(this.dataset.aid)">Approve</button><button class="ap-deny" data-aid="'+escAttr(aid)+'" onclick="deny(this.dataset.aid)">Deny</button><input type="text" id="reason_'+aid+'" placeholder="Reason (optional)" style="width:120px">';
+      }
+    }
+  }finally{
+    currentController=null;
+  }
+}
+
+
+// skills
+let currentSkill=null;
+async function loadSkills(){try{const d=await api("GET","/skills");const list=document.getElementById("skillList");document.getElementById("stSkills").textContent=(d.skills||[]).length+" skills";if(!d.skills||!d.skills.length){list.innerHTML='<div style="color:var(--muted);font-style:italic">No skills available</div>';return}list.innerHTML=d.skills.map(s=>'<div class="task-card" style="cursor:pointer" onclick="showSkillDetail(\''+s.name+'\')"><div class="t-head"><span class="t-id">'+esc(s.name)+'</span>'+(s.has_assets?'<span style="font-size:10px;color:var(--primary)">template</span>':'')+(s.has_references?'<span style="font-size:10px;color:var(--primary);margin-left:4px">refs</span>':'')+'</div><div class="t-content">'+esc(s.description)+'</div></div>').join("")}catch(e){document.getElementById("skillList").innerHTML='<div style="color:var(--error)">Load failed</div>'}}
+async function showSkillDetail(name){try{const d=await api("GET","/skill-detail?name="+name);currentSkill=d;document.getElementById("skillDetailCard").style.display="block";document.getElementById("skillDetailTitle").textContent="Skill: "+d.name;document.getElementById("skillDetailDesc").textContent=d.description;document.getElementById("skillDetailBody").textContent=d.full||"(no detail)";document.getElementById("skillTaskInput").placeholder="Task for "+d.name+"...";document.getElementById("skillTaskInput").value=""}catch(e){toast("Load detail failed")}}
+async function useSkill(){if(!currentSkill)return toast("Select a skill first");const task=document.getElementById("skillTaskInput").value.trim();if(!task)return toast("Enter a task");const input=document.getElementById("msgInput");input.value="$"+currentSkill.name+" "+task;selPanel("chat");input.focus()}
+
+// Inject skill usage info into chat messages
+function msgHtml(role,text){let label={user:"You",assistant:"claw",tool:"tool"}[role]||role;let extra="";if(role==="tool"&&text.includes("[Skill]")){let sname=text.match(/\[Skill\] \S+:\s*(\S+)/);if(sname)extra='<span style="font-size:10px;background:var(--primary);color:#fff;padding:1px 6px;border-radius:var(--rounded-pill);margin-left:6px">skill:'+esc(sname[1])+'</span>'}let body;if(role==="assistant"){body=renderMarkdown(text)}else if(role==="user"){let idx=text.indexOf("\n[附件");if(idx>=0){let mainText=text.slice(0,idx);let attPart=text.slice(idx);body=linkifyPaths(mainText,role);let attsHtml='<div class="msg-att">';let re=/- (\S+?) \((\d+)B\)/g;let m;while((m=re.exec(attPart))!==null){let fn=m[1],sz=m[2];attachments.forEach(a=>{if(a.filename===fn)attsHtml+=showAttachmentInMsg(fn,a.id)})}attsHtml+='</div>';body+=attsHtml}else{body=linkifyPaths(text,role)}}else{body=linkifyPaths(text,role)}return '<div class="msg msg-'+role+'"><div class="msg-sender">'+label+extra+'</div><div class="msg-bubble">'+body+'</div></div>'}
+
+async function loadFileTree(path){
+  const tree=document.getElementById("wsTree");
+  const empty=document.getElementById("wsTreeEmpty");
+  const cwd=document.getElementById("wsCwd");
+  tree.innerHTML='<div class="ft-empty"><div class="loading"></div></div>';
+  try{
+    const d=await api("GET","/workspace/list?path="+encodeURIComponent(path||"."));
+    cwd.style.display="block";cwd.textContent=d.path;
+    empty.style.display="none";
+    if(!d.entries||!d.entries.length){tree.innerHTML='<div class="ft-empty">(empty directory)</div>';return}
+    tree.innerHTML=d.entries.map(e=>renderTreeItem(e,d.path,0)).join("");
+  }catch(e){
+    tree.innerHTML='<div class="ft-empty" style="color:var(--error)">'+esc(e.message)+'</div>';
+  }
+}
+function renderTreeItem(e,parentPath,depth){
+  const fullPath=parentPath+"/"+e.name;
+  if(e.type==="dir"){
+    return '<div class="ft-item" style="padding-left:'+(8+depth*16)+'px" onclick="toggleTreeDir(this,\''+escAttr(fullPath)+'\')"><span class="ft-arrow">&#9654;</span><span class="ft-icon">📁</span><span class="ft-name">'+esc(e.name)+'</span></div><div class="ft-children" id="fc-'+escAttr(fullPath).replace(/[^a-zA-Z0-9]/g,"_")+'"></div>';
+  }else{
+    const size=e.size?((e.size>1024?(e.size/1024).toFixed(1)+"K":e.size+"B")):"";
+    return '<div class="ft-item ft-sel-hover" style="padding-left:'+(8+depth*16)+'px" onclick="openFilePreview(\''+escAttr(fullPath)+'\')"><span class="ft-arrow" style="visibility:hidden">&#9654;</span><span class="ft-icon">📄</span><span class="ft-name">'+esc(e.name)+'</span><span class="ft-size">'+size+'</span></div>';
+  }
+}
+async function toggleTreeDir(el,path){
+  const arrow=el.querySelector(".ft-arrow");
+  const childrenId="fc-"+path.replace(/[^a-zA-Z0-9]/g,"_");
+  const children=document.getElementById(childrenId);
+  if(children.classList.contains("open")){
+    children.classList.remove("open");arrow.classList.remove("expanded");return
+  }
+  if(children.children.length>0){children.classList.add("open");arrow.classList.add("expanded");return}
+  children.innerHTML='<div class="ft-item"><span class="ft-arrow" style="visibility:hidden">&#9654;</span><div class="loading"></div></div>';
+  children.classList.add("open");arrow.classList.add("expanded");
+  try{
+    const d=await api("GET","/workspace/list?path="+encodeURIComponent(path));
+    const depth=Math.floor((parseInt(el.style.paddingLeft)||8)/16);
+    children.innerHTML=d.entries.map(e=>renderTreeItem(e,path,depth+1)).join("");
+  }catch(e){
+    children.innerHTML='<div class="ft-item" style="color:var(--error)">'+esc(e.message)+'</div>';
+  }
+}
+
+// file preview
+function renderMarkdown(text){if(!text)return"";if(typeof marked==="undefined")return linkifyPaths(text,"assistant");try{let raw=marked.parse(text,{breaks:true,gfm:true});return raw}catch(e){return linkifyPaths(text,"assistant")}}
+function linkifyPaths(text,role){
+  if(role==="tool"){
+    // Tool messages: 文件: /path/to/file (size) - extract path
+    const m=text.match(/^文件:\s*(\S+)\s*\(/);
+    if(m){
+      const fp=m[1];
+      const rest=text.slice(m[0].length);
+      return '<a class="file-link" href="javascript:void(0)" onclick="openFilePreview(\''+escAttr(fp)+'\')" title="Preview '+escAttr(fp)+'">'+esc(fp)+'</a>'+esc(rest);
+    }
+  }
+  // Assistant/user messages: detect absolute paths with extensions
+  const extRe=/\.(py|js|ts|jsx|tsx|html|css|json|md|txt|yaml|yml|toml|cfg|ini|sh|bash|go|rs|c|cpp|h|java|rb|php|xml|svg|log)(\b|[^\w])/;
+  return esc(text).replace(/(\/[\w.\/-]+)/g,function(m){
+    if(extRe.test(m)) return '<a class="file-link" href="javascript:void(0)" onclick="openFilePreview(\''+escAttr(m)+'\')" title="Preview">'+m+'</a>';
+    return m;
+  });
+}
+function escAttr(s){return s.replace(/\\/g,"\\\\").replace(/'/g,"\\'").replace(/"/g,"&quot;")}
+async function openFilePreview(path){
+  previewPath=path;
+  document.getElementById("filePreview").classList.add("open");if(resizeStartW>0)document.getElementById("filePreview").style.width=resizeStartW+"px";
+  document.getElementById("fpName").textContent=path;
+  document.getElementById("fpToggle").style.display="inline-block";
+  const body=document.getElementById("fpBody");
+  body.innerHTML='<div class="fp-empty"><div class="loading"></div></div>';
+  try{
+    const d=await api("GET","/workspace/read?path="+encodeURIComponent(path));
+    if(!d.content){body.innerHTML='<div class="fp-empty">(empty file)</div>';return}
+    const lines=d.content.split("\n");
+    body.innerHTML=lines.map((l,i)=>'<div class="fp-line"><span class="fp-ln">'+(i+1)+'</span><span class="fp-code">'+esc(l)+'</span></div>').join("");
+  }catch(e){
+    body.innerHTML='<div class="fp-empty" style="color:var(--error)">Failed: '+esc(e.message)+'</div>';
+  }
+}
+function closeFilePreview(){
+  document.getElementById("filePreview").classList.remove("open");resizeStartW=0;
+  previewPath="";
+}
+function toggleFilePreview(){
+  const fp=document.getElementById("filePreview");
+  if(fp.classList.contains("open")){closeFilePreview()}else if(previewPath){openFilePreview(previewPath)}
+}
+
+function stopAgent(){
+  if(currentController){currentController.abort();currentController=null}
+  loading=false;document.getElementById("sendBtn").disabled=false;
+  document.getElementById("stopBtn").style.display="none";
+  document.getElementById("msgInput").focus()
+}
+
+let resizeDragging=false,resizeStartX=0,resizeStartW=0;
+function startResize(e){
+  resizeDragging=true;resizeStartX=e.clientX;
+  const fp=document.getElementById("filePreview");
+  resizeStartW=fp.offsetWidth||420;
+  document.getElementById("fpResize").classList.add("active");
+  document.body.style.cursor="col-resize";document.body.style.userSelect="none";
+  e.preventDefault()
+}
+document.addEventListener("mousemove",function(e){
+  if(!resizeDragging)return;
+  const fp=document.getElementById("filePreview");
+  const w=Math.max(280,Math.min(800,resizeStartW+resizeStartX-e.clientX));
+  fp.style.width=w+"px";
+  if(fp.classList.contains("open"))fp.style.width=w+"px"
+});
+document.addEventListener("mouseup",function(){
+  if(!resizeDragging)return;
+  resizeDragging=false;
+  document.getElementById("fpResize").classList.remove("active");
+  document.body.style.cursor="";document.body.style.userSelect=""
+});
+
+// init
+loadSessions();loadMessages();loadWorkspace();loadShell();loadDownloads();loadSkills();
+
+async function loadMemories(){try{const d=await api("GET","/memory/list");const list=document.getElementById("memList");const items=d.memories||[];document.getElementById("stMem").textContent=items.length+" items";if(!items.length){list.innerHTML='<div class="panel-empty">No memories</div>';return}list.innerHTML=items.map(m=>'<div class="task-card" style="display:flex;justify-content:space-between;align-items:flex-start"><div style="flex:1"><div style="font-size:13px;margin-bottom:4px">'+esc(m.content)+'</div><div style="font-size:11px;color:var(--muted)">'+esc(m.created_at||"")+'</div></div><button data-memid="'+esc(m.memory_id)+'" class="del-mem-btn" style="font-size:11px;background:none;border:1px solid var(--hairline);border-radius:var(--rounded-md);padding:2px 8px;cursor:pointer;color:var(--error)">Delete</button></div>').join("")}catch(e){toast("Failed to load memories")}}
+async function addMemory(){const input=document.getElementById("memInput");const content=input.value.trim();if(!content)return;try{const d=await api("POST","/memory/add",{content});input.value="";await loadMemories();toast("Memory added")}catch(e){toast("Add failed: "+e.message)}}
+async function delMemory(id){if(!confirm("Delete this memory?"))return;try{await api("POST","/memory/delete",{memory_id:id});await loadMemories();toast("Memory deleted")}catch(e){toast("Delete failed: "+e.message)}}
+
+
+document.addEventListener("click",function(e){const btn=e.target.closest(".del-mem-btn");if(btn){const id=btn.getAttribute("data-memid");if(id)delMemory(id)}});
+</script>
+</body>
+</html>

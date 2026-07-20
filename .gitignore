@@ -1,0 +1,34 @@
+﻿# 环境 & 密钥
+.env
+*.key
+*.pem
+
+# 日志
+logs/
+
+# 数据（session 持久化）
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 系统
+.DS_Store
+Thumbs.db
+pyvenv.cfg
+lib64
+*.Identifier
+*.bak
