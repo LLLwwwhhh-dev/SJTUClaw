@@ -14,7 +14,7 @@ from src.session import SessionStore; from src.context import ContextBuilder; fr
 from src.memory import MemoryStore; from src.tools import ToolDefinition, ToolRegistry
 from src.tools.current_time import handler as ch; from src.tools.list_dir import handler as lh
 from src.tools.read_file import handler as rh; from src.tools.update_file import handler as uh
-from src.tools.shell import handler_new as sn, handler_run as sr; from src.tools.download import handler as dh
+from src.tools.shell import handler_new as sn, handler_run as sr, get_shell, set_shell, stop_shell, ShellSession; from src.tools.download import handler as dh
 from src.tools.web_search import handler as wh
 from src.tools.read_attachment import handler as rah
 from src.file_reader import read_text, is_binary
@@ -28,9 +28,9 @@ def create_tool_registry():
     r.register(ToolDefinition("current_time","get time",{}), ch)
     r.register(ToolDefinition("list_dir","list dir",{"type":"object","properties":{"path":{"type":"string"}},"required":[]}), lh)
     r.register(ToolDefinition("read_file","read file",{"type":"object","properties":{"path":{"type":"string"}},"required":[]}), rh)
-    r.register(ToolDefinition("update_file","modify workspace files. operation: create/overwrite/edit/replace. edit/replace needs old_text+new_text. create/overwrite needs content.",{"type":"object","properties":{"path":{"type":"string"},"operation":{"type":"string","description":"create | overwrite | edit | replace"},"content":{"type":"string","description":"file content for create/overwrite"},"old_text":{"type":"string","description":"text to search for (edit/replace)"},"new_text":{"type":"string","description":"replacement text (edit/replace)"}},"required":["path","operation"]}), uh)
-    r.register(ToolDefinition("new_shell","start shell",{"type":"object","properties":{"cwd":{"type":"string"}},"required":[]}), sn)
-    r.register(ToolDefinition("run_command","run cmd",{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}), sr)
+    r.register(ToolDefinition("update_file","create or modify files in the workspace. USE THIS TOOL whenever the user asks you to create/generate/write/save a file — do NOT output file content as a chat reply and claim the file was created. operation: create/overwrite/edit/replace. edit/replace needs old_text+new_text. create/overwrite needs content.",{"type":"object","properties":{"path":{"type":"string"},"operation":{"type":"string","description":"create | overwrite | edit | replace"},"content":{"type":"string","description":"file content for create/overwrite"},"old_text":{"type":"string","description":"text to search for (edit/replace)"},"new_text":{"type":"string","description":"replacement text (edit/replace)"}},"required":["path","operation"]}), uh)
+    r.register(ToolDefinition("new_shell","start a persistent bash shell session for running commands, executing code, installing packages, compiling, testing, or any terminal-based operation",{"type":"object","properties":{"cwd":{"type":"string"}},"required":[]}), sn)
+    r.register(ToolDefinition("run_command","execute a command in the persistent shell session (requires new_shell first)",{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}), sr)
     r.register(ToolDefinition("create_download","create download link",{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}), dh)
     r.register(ToolDefinition("web_search","search the web for information. Set source=\"cnki\" for Chinese academic papers",{"type":"object","properties":{"query":{"type":"string","description":"search keywords"},"source":{"type":"string","description":"web or cnki"},"max_results":{"type":"integer","description":"max results, default 5"}},"required":["query"]}), wh)
     r.register(ToolDefinition("read_attachment","read user-uploaded attachment files in current session",{"type":"object","properties":{"filename":{"type":"string","description":"attachment filename"}},"required":["filename"]}), rah)
@@ -129,6 +129,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 return self._json({"skill_usages":s.skill_usages if s else[]})
             if p == "/workspace":
                 return self._json({"workspace":self.workspace.get(),"is_set":self.workspace.is_set(),"info":self.workspace.info()})
+            if p == "/shell/status":
+                sid = q.get("session_id",[None])[0]
+                return self._shs(sid)
             if p == "/workspace/read":
                 return self._fr(q)
             if p == "/workspace/list":
@@ -154,6 +157,16 @@ class GatewayHandler(BaseHTTPRequestHandler):
             if p == "/sessions/rename": return self._rn(b)
             if p == "/attachments/upload": return self._up(b)
             if p == "/attachments/delete": return self._adel(b)
+            if p == "/shell/start":
+                sid = b.get("session_id","")
+                return self._sh_start(sid)
+            if p == "/shell/run":
+                sid = b.get("session_id","")
+                cmd = b.get("command","")
+                return self._sh_run(sid, cmd)
+            if p == "/shell/stop":
+                sid = b.get("session_id","")
+                return self._sh_stop(sid)
             if p == "/scheduler/create": return self._sc(b)
             if p == "/scheduler/list": return self._sl()
             if p == "/scheduler/cancel": return self._sx(b)
@@ -552,6 +565,66 @@ class GatewayHandler(BaseHTTPRequestHandler):
             return self._json({"workspace": self.workspace.get(), "info": self.workspace.info()})
         except ValueError as e:
             return self._err(str(e), 400)
+
+    def _sh_start(self, sid):
+        """启动 shell 会话。"""
+        ws, err = __import__("src.tools.shell", fromlist=["_get_workspace"])._get_workspace()
+        if err: return self._err(err, 400)
+        cwd = self.workspace.get() if self.workspace and self.workspace.is_set() else ws
+        key = sid or "default"
+        try:
+            shell = ShellSession()
+            result = shell.start(cwd)
+            set_shell(key, shell)
+            self._json({"status": "started", "cwd": cwd, "session_id": key})
+        except Exception as e:
+            self._err(str(e), 500)
+
+    def _sh_run(self, sid, cmd):
+        """在 shell 中执行命令。"""
+        if not cmd: return self._err("command required", 400)
+        key = sid or "default"
+        shell = get_shell(key)
+        if not shell:
+            # 自动启动 shell
+            ws, err = __import__("src.tools.shell", fromlist=["_get_workspace"])._get_workspace()
+            if err: return self._err(err, 400)
+            cwd = self.workspace.get() if self.workspace and self.workspace.is_set() else ws
+            shell = ShellSession()
+            shell.start(cwd)
+            set_shell(key, shell)
+        result, err = shell.run(cmd)
+        if err: return self._err(err, 500)
+        cwd_after, _ = shell.pwd()
+        self._json({
+            "success": result["success"],
+            "command": result["command"],
+            "exit_code": result["exit_code"],
+            "stdout": result.get("stdout", ""),
+            "stderr": result.get("stderr", ""),
+            "timed_out": result.get("timed_out", False),
+            "truncated": result.get("truncated", False),
+            "cwd": cwd_after,
+        })
+
+    def _shs(self, sid):
+        """查询 shell 状态。"""
+        key = sid or "default"
+        shell = get_shell(key)
+        if not shell:
+            return self._json({"active": False, "cwd": "", "session_id": key})
+        cwd, _ = shell.pwd() if shell.alive else ("", "stopped")
+        self._json({
+            "active": shell.alive,
+            "cwd": cwd,
+            "session_id": key,
+        })
+
+    def _sh_stop(self, sid):
+        """停止 shell 会话。"""
+        key = sid or "default"
+        stop_shell(key)
+        self._json({"status": "stopped", "session_id": key})
 
     def _ml(self):
         """列出所有长期记忆。"""

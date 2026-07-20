@@ -281,7 +281,7 @@ body{font-family:var(--ff-sans);font-size:14px;font-weight:400;color:var(--body)
   <div class="panel" id="pnl-shell">
     <div class="sh-card">
       <h3>Shell</h3>
-      <div class="sh-desc">A persistent Bash shell in the workspace. The agent uses <code>/run &lt;cmd&gt;</code> in Chat to execute commands. You can also run commands directly here.</div>
+      <div class="sh-desc">A persistent Bash shell in the workspace. Type commands and press Enter or click Run.</div>
       <div class="sh-cwd" id="shCwd"></div>
       <div class="sh-status" id="shStatus">No active shell &mdash; start one by sending a message in Chat</div>
       <div class="sh-output" id="shOutput"></div>
@@ -492,6 +492,17 @@ async function sendMsg(){
               currentController=null;
               return;
 
+            case "busy":
+              streamDiv.remove();
+              chat.innerHTML+=msgHtml("assistant","⚠️ 上一个任务还在处理中，请稍候...");
+              chat.scrollTop=chat.scrollHeight;
+              loading=false;
+              document.getElementById("sendBtn").disabled=false;
+              document.getElementById("stopBtn").style.display="none";
+              document.getElementById("msgInput").focus();
+              currentController=null;
+              return;
+
             case "error":
               streamDiv.remove();
               chat.innerHTML+=msgHtml("assistant","error: "+event.content);
@@ -533,8 +544,8 @@ async function loadWorkspace(){try{const d=await api("GET","/workspace");documen
 async function setWorkspace(){const path=document.getElementById("wsInput").value.trim();if(!path)return toast("Path required");try{await api("POST","/workspace/set",{path});loadWorkspace();toast("Workspace set")}catch(e){toast("Failed: "+e.message)}}
 
 // 鈹€鈹€ shell 鈹€鈹€
-async function loadShell(){try{const wd=await api("GET","/workspace");const cwd=document.getElementById("shCwd");if(wd.is_set){cwd.textContent="cwd: "+wd.workspace}else{cwd.textContent=""}const d=await api("GET","/messages?session_id="+currentSession);const msgs=d.messages||[];const lastShell=msgs.filter(m=>m.role==="tool"&&(m.content.includes("[run_command]")||m.content.includes("[new_shell]"))).pop();const status=document.getElementById("shStatus");status.textContent=lastShell?"Active shell session":"No active shell — start one by sending a message in Chat";status.style.color=lastShell?"var(--success)":"var(--muted)";document.getElementById("stShell").textContent=lastShell?"active":"idle"}catch(e){document.getElementById("stShell").textContent="error"}}
-async function runShell(){const cmd=document.getElementById("shCmd").value.trim();if(!cmd)return;const out=document.getElementById("shOutput");out.textContent+="> "+cmd+"\n";document.getElementById("shCmd").value="";try{const d=await api("POST","/chat",{message:"/run "+cmd,session_id:currentSession});out.textContent+=d.content+"\n";out.scrollTop=out.scrollHeight}catch(e){out.textContent+="Error: "+e.message+"\n"}}
+async function loadShell(){try{const wd=await api("GET","/workspace");const cwd=document.getElementById("shCwd");if(wd.is_set){cwd.textContent="cwd: "+wd.workspace}else{cwd.textContent=""}const st=await api("GET","/shell/status?session_id="+currentSession);const status=document.getElementById("shStatus");const sidebar=document.getElementById("stShell");if(st.active){status.textContent="Shell active — cwd: "+st.cwd;status.style.color="var(--success)";sidebar.textContent="active"}else{status.textContent="No active shell — type a command to start one";status.style.color="var(--muted)";sidebar.textContent="idle"}}catch(e){document.getElementById("stShell").textContent="error"}}
+async function runShell(){const cmd=document.getElementById("shCmd").value.trim();if(!cmd)return;const out=document.getElementById("shOutput");const status=document.getElementById("shStatus");const st=document.getElementById("stShell");const inp=document.getElementById("shCmd");out.textContent+="$ "+cmd+"\n";inp.value="";inp.disabled=true;st.textContent="running";try{const d=await api("POST","/shell/run",{command:cmd,session_id:currentSession});if(d.success){out.textContent+=d.stdout+"\n";if(d.stderr)out.textContent+=d.stderr+"\n"}else{out.textContent+="[exit "+d.exit_code+"]\n";if(d.stdout)out.textContent+=d.stdout+"\n";if(d.stderr)out.textContent+=d.stderr+"\n"}if(d.timed_out)out.textContent+="[timeout]\n";if(d.truncated)out.textContent+="[output truncated]\n";status.textContent="Shell active — cwd: "+d.cwd;status.style.color="var(--success)";st.textContent="active"}catch(e){out.textContent+="Error: "+e.message+"\n";st.textContent="error"}inp.disabled=false;inp.focus();out.scrollTop=out.scrollHeight}
 
 // 鈹€鈹€ downloads 鈹€鈹€
 function updateDownloads(text){if(!text)return;const re=/\/dl\/(\w+)/g;let m;while((m=re.exec(text))!==null){const id=m[1];if(!downloads.find(d=>d.id===id)){downloads.push({id,filename:"file-"+id,time:new Date().toLocaleTimeString()})}}}
@@ -691,6 +702,13 @@ async function respondApproval(aid,approved){
               chat.scrollTop=chat.scrollHeight;
               currentController=null;
               return;
+            case "busy":
+              streamDiv.remove();
+              chat.innerHTML+=msgHtml("assistant","⚠️ 上一个任务还在处理中，请稍候...");
+              chat.scrollTop=chat.scrollHeight;
+              currentController=null;
+              return;
+
             case "error":
               streamDiv.remove();
               chat.innerHTML+=msgHtml("assistant","error: "+event.content);

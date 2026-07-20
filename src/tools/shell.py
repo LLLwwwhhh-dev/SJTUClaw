@@ -1,9 +1,27 @@
-"""Shell tools: new_shell + run_command. 持久 shell session, workspace 约束。"""
+"""Shell tools: new_shell + run_command. 持久 shell session，支持多 session 隔离。"""
 
 import subprocess, threading, time, os, re
 
-_SHELL = None
-_SHELL_LOCK = threading.Lock()
+_SHELLS: dict[str, 'ShellSession'] = {}
+_SHELLS_LOCK = threading.Lock()
+_DEFAULT_KEY = 'agent'  # agent 工具调用默认使用的 key
+
+def get_shell(key: str = None):
+    key = key or _DEFAULT_KEY
+    with _SHELLS_LOCK:
+        return _SHELLS.get(key)
+
+def stop_shell(key: str = None):
+    key = key or _DEFAULT_KEY
+    with _SHELLS_LOCK:
+        s = _SHELLS.pop(key, None)
+        if s: s.stop()
+
+def set_shell(key: str, shell: 'ShellSession'):
+    with _SHELLS_LOCK:
+        old = _SHELLS.pop(key, None)
+        if old: old.stop()
+        _SHELLS[key] = shell
 
 def _get_workspace():
     from src.workspace import WorkspaceManager
@@ -11,46 +29,53 @@ def _get_workspace():
     if not wm.is_set(): return None, "workspace 未设置"
     return wm.get(), None
 
-def handler_new(args: dict) -> str:
-    global _SHELL
-    ws, err = _get_workspace()
-    if err: return f"[new_shell] 失败: {err}"
-    cwd = args.get("cwd", ".")
-    if os.path.isabs(cwd):
-        return "[new_shell] 失败: cwd 必须是相对路径"
+def _resolve_cwd(cwd: str):
     try:
         wm = __import__("src.workspace", fromlist=["WorkspaceManager"]).WorkspaceManager()
-        full = wm.resolve(cwd)
-        if not os.path.isdir(full): return f"[new_shell] 失败: 目录不存在: {cwd}"
-    except ValueError as e: return f"[new_shell] 失败: {e}"
-    with _SHELL_LOCK:
-        if _SHELL: _SHELL.stop()
-        _SHELL = ShellSession()
-        return _SHELL.start(full)
+        return wm.resolve(cwd), None
+    except ValueError as e:
+        return None, str(e)
+
+def handler_new(args: dict) -> str:
+    cwd = args.get("cwd", ".")
+    session_id = args.get("session_id", "")
+    ws, err = _get_workspace()
+    if err: return f"[new_shell] 失败: {err}"
+    full, rerr = _resolve_cwd(cwd)
+    if rerr: return f"[new_shell] 失败: {rerr}"
+    if not os.path.isdir(full): return f"[new_shell] 失败: 目录不存在: {cwd}"
+    key = session_id if session_id else _DEFAULT_KEY
+    shell = ShellSession()
+    result = shell.start(full)
+    set_shell(key, shell)
+    return result
 
 def handler_run(args: dict) -> str:
-    global _SHELL
     command = args.get("command", "").strip()
     if not command: return "[run_command] 失败: command 必填"
-    with _SHELL_LOCK:
-        if not _SHELL: return "[run_command] 失败: 无活跃 shell, 请先调用 new_shell"
-        ws, err = _get_workspace()
-        if err: return f"[run_command] 失败: {err}"
-        cwd_before, cerr = _SHELL.pwd()
-        if cerr: return f"[run_command] 失败: {cerr}"
+    session_id = args.get("session_id", "")
+    key = session_id if session_id else _DEFAULT_KEY
+    shell = get_shell(key)
+    if not shell: return "[run_command] 失败: 无活跃 shell, 请先调用 new_shell"
+    ws, err = _get_workspace()
+    if err: return f"[run_command] 失败: {err}"
+    cwd_before, cerr = shell.pwd()
+    if cerr: return f"[run_command] 失败: {cerr}"
+    try:
         wm = __import__("src.workspace", fromlist=["WorkspaceManager"]).WorkspaceManager()
-        try: wm.resolve(cwd_before)
-        except ValueError: return f"[run_command] 失败: shell 已离开 workspace ({cwd_before})"
-        result, err = _SHELL.run(command)
-        if err: return f"[run_command] 失败: {err}"
-        cwd_after, _ = _SHELL.pwd()
-        parts = [
-            f"[run_command] {'成功' if result['success'] else '失败'} command: {result['command']} cwd: {cwd_after}",
-            f"exit_code: {result['exit_code']} {'[超时]' if result.get('timed_out') else ''} {'[截断]' if result.get('truncated') else ''}",
-        ]
-        if result.get("stdout"): parts.append(f"\nstdout:\n{result['stdout']}")
-        if result.get("stderr"): parts.append(f"\nstderr:\n{result['stderr']}")
-        return "\n".join(parts)
+        wm.resolve(cwd_before)
+    except ValueError:
+        return f"[run_command] 失败: shell 已离开 workspace ({cwd_before})"
+    result, err = shell.run(command)
+    if err: return f"[run_command] 失败: {err}"
+    cwd_after, _ = shell.pwd()
+    parts = [
+        f"[run_command] {'成功' if result['success'] else '失败'} command: {result['command']} cwd: {cwd_after}",
+        f"exit_code: {result['exit_code']} {'[超时]' if result.get('timed_out') else ''} {'[截断]' if result.get('truncated') else ''}",
+    ]
+    if result.get("stdout"): parts.append(f"\nstdout:\n{result['stdout']}")
+    if result.get("stderr"): parts.append(f"\nstderr:\n{result['stderr']}")
+    return "\n".join(parts)
 
 
 class ShellSession:
@@ -89,13 +114,10 @@ class ShellSession:
 
         with self._lock: output_text = ''.join(self._output)
 
-        # 找 marker 位置，分离出口代码之后的输出
         exit_code = -1
         if marker in output_text:
             idx = output_text.index(marker)
-            # marker 之前的是真实输出
             lines_before = output_text[:idx].rstrip()
-            # marker 行: "__MARK_xxx0" 取最后一位数字
             marker_rest = output_text[idx+len(marker):]
             m = re.match(r'(\d+)', marker_rest)
             if m: exit_code = int(m.group(1))
@@ -118,3 +140,7 @@ class ShellSession:
             try: self.proc.kill(); self.proc.wait(timeout=2)
             except: pass
             self.proc = None
+
+    @property
+    def alive(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
