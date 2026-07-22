@@ -78,7 +78,7 @@ body{font-family:var(--ff-sans);font-size:14px;font-weight:400;color:var(--body)
 .msg-assistant .msg-bubble em{font-style:italic}
 .msg-tool .msg-bubble{background:var(--surface-dark-soft);color:var(--on-dark-soft);font-family:var(--ff-mono);font-size:11px;max-width:100%}
 .msg-sender{font-size:11px;font-weight:500;color:var(--muted);margin-bottom:2px}
-.chat-input{padding:12px 20px 16px;border-top:1px solid var(--hairline);flex-shrink:0}
+.chat-input{padding:12px 20px 16px;border-top:1px solid var(--hairline);flex-shrink:0;position:relative}
 .ci-row{display:flex;gap:8px;max-width:720px;margin:0 auto}
 .ci-row input[type="text"]{flex:1;font-family:var(--ff-sans);font-size:14px;padding:8px 12px;border:1px solid var(--hairline);border-radius:var(--rounded-md);background:var(--canvas);color:var(--ink);outline:none;height:38px}
 .ci-row input[type="text"]:focus{border-color:var(--primary)}
@@ -205,6 +205,14 @@ body{font-family:var(--ff-sans);font-size:14px;font-weight:400;color:var(--body)
 .fp-resize{width:4px;cursor:col-resize;background:transparent;flex-shrink:0;transition:background .15s}
 .fp-resize:hover,.fp-resize.active{background:var(--primary)}
 
+/* slash-command popup */
+.sc-popup{position:absolute;bottom:100%;left:12px;right:12px;background:var(--canvas);border:1px solid var(--hairline);border-radius:var(--rounded-md);box-shadow:0 4px 16px rgba(0,0,0,.1);max-height:260px;overflow-y:auto;display:none;z-index:50;margin-bottom:4px}
+.sc-popup.show{display:block}
+.sc-item{display:flex;align-items:center;gap:8px;padding:6px 12px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--hairline)}
+.sc-item:last-child{border-bottom:none}
+.sc-item:hover,.sc-item.active{background:var(--surface-card)}
+.sc-item .sc-cmd{font-family:var(--ff-mono);font-size:12px;color:var(--ink);white-space:nowrap}
+.sc-item .sc-desc{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 </head>
@@ -237,8 +245,9 @@ body{font-family:var(--ff-sans);font-size:14px;font-weight:400;color:var(--body)
       <div class="att-bar" id="attachBar"></div>
       <div class="ci-row">
         <label class="ci-file" title="Attach files">📎<input type="file" id="fileInput" onchange="uploadFile(this.files[0])" multiple></label>
-        <input type="text" id="msgInput" placeholder="Type a message..." onkeydown="if(event.key==='Enter')sendMsg()" autofocus>
+        <input type="text" id="msgInput" placeholder="Type a message..." onkeydown="handleSlashKeydown(event)" autofocus>
         <button id="sendBtn" onclick="sendMsg()">Send</button><button id="stopBtn" onclick="stopAgent()" style="display:none;background:var(--error)">Stop</button>
+        <div class="sc-popup" id="scPopup"></div>
       </div>
     </div>
   </div>
@@ -329,6 +338,61 @@ const API="";let currentSession="default",isNewSession=false,currentController=n
 
 async function api(m,p,b,s){const o={method:m,headers:{"Content-Type":"application/json"}};if(s)o.signal=s;if(b)o.body=JSON.stringify(b);const r=await fetch(API+p,o);if(!r.ok){const e=await r.json().catch(()=>({}));throw new Error(e.error||"HTTP "+r.status)}return r.json()}
 function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),3000)}
+
+const SLASH_COMMANDS = [
+  {cmd:"/help",desc:"查看所有命令"},
+  {cmd:"/exit",desc:"退出"},
+  {cmd:"/session new",desc:"创建新会话"},
+  {cmd:"/session list",desc:"列出所有会话"},
+  {cmd:"/session switch",desc:"切换会话"},
+  {cmd:"/session delete",desc:"删除会话"},
+  {cmd:"/memory add",desc:"添加长期记忆"},
+  {cmd:"/memory list",desc:"查看所有记忆"},
+  {cmd:"/memory delete",desc:"删除记忆"},
+  {cmd:"/skill list",desc:"查看可用 skill"},
+  {cmd:"/skill ",desc:"显式调用 skill (skill名 任务)"},
+  {cmd:"/compact",desc:"触发会话摘要压缩"},
+];
+let scIdx=-1;
+function showSlashPopup(){
+  const input=document.getElementById("msgInput");
+  const popup=document.getElementById("scPopup");
+  const val=input.value;
+  if(!val.startsWith("/")){popup.classList.remove("show");scIdx=-1;return}
+  const filtered=SLASH_COMMANDS.filter(c=>c.cmd.startsWith(val));
+  if(!filtered.length){popup.classList.remove("show");scIdx=-1;return}
+  popup.innerHTML=filtered.map((c,i)=>'<div class="sc-item" data-idx="'+i+'" onmousedown="selectSlashCmd('+i+')"><span class="sc-cmd">'+esc(c.cmd)+'</span><span class="sc-desc">'+esc(c.desc)+'</span></div>').join('');
+  popup.classList.add("show");
+  scIdx=filtered.length===1?0:-1;
+  updateScActive()
+}
+function updateScActive(){
+  const popup=document.getElementById("scPopup");
+  const items=popup.querySelectorAll(".sc-item");
+  items.forEach((el,i)=>el.classList.toggle("active",i===scIdx))
+}
+function selectSlashCmd(i){
+  const input=document.getElementById("msgInput");
+  const popup=document.getElementById("scPopup");
+  const items=popup.querySelectorAll(".sc-item");
+  if(items[i]){
+    const cmd=items[i].querySelector(".sc-cmd").textContent;
+    input.value=cmd+" ";
+    popup.classList.remove("show");scIdx=-1;
+    input.focus()
+  }
+}
+function handleSlashKeydown(e){
+  const popup=document.getElementById("scPopup");
+  if(!popup.classList.contains("show")){if(e.key==="Enter")sendMsg();return}
+  const items=popup.querySelectorAll(".sc-item");
+  if(e.key==="ArrowDown"){e.preventDefault();scIdx=(scIdx+1)%items.length;updateScActive();return}
+  if(e.key==="ArrowUp"){e.preventDefault();scIdx=scIdx<=0?items.length-1:scIdx-1;updateScActive();return}
+  if(e.key==="Enter"||e.key==="Tab"){e.preventDefault();if(scIdx>=0)selectSlashCmd(scIdx);else{selectSlashCmd(0)}return}
+  if(e.key==="Escape"){popup.classList.remove("show");scIdx=-1;return}
+}
+document.getElementById("msgInput").addEventListener("input",showSlashPopup);
+document.addEventListener("click",function(e){const popup=document.getElementById("scPopup");if(!popup.classList.contains("show"))return;if(!popup.contains(e.target)&&e.target!==document.getElementById("msgInput")){popup.classList.remove("show");scIdx=-1}});
 function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
 
 function selPanel(p){
@@ -348,17 +412,41 @@ async function deleteSession(id){if(!confirm("Delete?"))return;if(currentControl
 // 鈹€鈹€ chat 鈹€鈹€
 async function loadMessages(){try{const da=await api("GET","/attachments?session_id="+currentSession);attachments=da.attachments||[];renderAttachments();const d=await api("GET","/messages?session_id="+currentSession);const chat=document.getElementById("chatMsgs");document.getElementById("stChat").textContent=(d.message_count||0)+" msg";if(!d.messages||!d.messages.length){chat.innerHTML='<div class="panel-empty">Session <b>'+esc(currentSession)+'</b></div>';return}chat.innerHTML=d.messages.map(m=>m.role==="tool"?msgHtml("tool",m.content):msgHtml(m.role,m.content)).join("");chat.scrollTop=chat.scrollHeight}catch(e){}}
 // msgHtml defined below with markdown support
+
+async function fetchAttachmentsContent(){
+  if(!attachments.length)return "";
+  const parts=[];
+  for(const a of attachments){
+    try{
+      const d=await api("GET","/attachments/raw?session_id="+currentSession+"&id="+a.id);
+      const ext=d.ext||a.filename.split(".").pop()||"";
+      parts.push("\n\n📎 "+a.filename+"\n\`\`\`"+ext+"\n"+d.content+"\n\`\`\`");
+    }catch(e){
+      const size=a.size>1024?(a.size/1024).toFixed(1)+"K":a.size+"B";
+      parts.push("\n\n📎 "+a.filename+" (binary, "+size+")");
+    }
+  }
+  return parts.join("");
+}
+
 async function sendMsg(){
   const input=document.getElementById("msgInput");
-  const msg=input.value.trim();
+  let msg=input.value.trim();
   if(!msg||loading)return;
   input.value="";
   loading=true;
   document.getElementById("sendBtn").disabled=true;
   document.getElementById("stopBtn").style.display="inline-block";
   const chat=document.getElementById("chatMsgs");
+  // fetch attachment content and append to message
+  const attContent=await fetchAttachmentsContent();
+  const displayMsg=msg+attContent;
+  const sendMsgText=msg+attContent;
   if(chat.querySelector(".panel-empty"))chat.innerHTML="";
-  chat.innerHTML+=msgHtml("user",msg);
+  chat.innerHTML+=msgHtml("user",displayMsg);
+  // clear attachments after sending
+  attachments=[];
+  renderAttachments();
   chat.scrollTop=chat.scrollHeight;
 
   // 创建 streaming 消息容器
@@ -385,7 +473,7 @@ async function sendMsg(){
     const response=await fetch("/chat/stream",{
       method:"POST",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({message:msg,session_id:currentSession}),
+      body:JSON.stringify({message:sendMsgText,session_id:currentSession}),
       signal:currentController.signal
     });
 
