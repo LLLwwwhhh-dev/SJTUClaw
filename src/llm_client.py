@@ -7,6 +7,7 @@ LLM 客户端模块。
 不再内部拼接 system prompt。上下文组装由 ContextBuilder 负责。
 """
 
+import time
 from typing import Optional, Generator
 
 from openai import OpenAI
@@ -25,22 +26,30 @@ class LLMBase:
             base_url=API_BASE_URL,
         )
 
+    def _retry(self, fn, name="chat"):
+        """Retry on 429 with 5s wait, up to 3 attempts."""
+        import openai
+        for attempt in range(3):
+            try:
+                return fn()
+            except openai.APIStatusError as e:
+                if e.status_code == 429 and attempt < 2:
+                    time.sleep(5)
+                    continue
+                raise
+        return fn()  # shouldn't reach here
+
     def chat(self, messages: list[dict]) -> str:
         """发送 messages 给模型，返回完整回复。"""
-        response = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            timeout=120,
-        )
-        return response.choices[0].message.content
+        return self._retry(lambda: self.client.chat.completions.create(
+            model=self.model, messages=messages, timeout=120,
+        ), "chat").choices[0].message.content
 
     def chat_stream(self, messages: list[dict]) -> Generator[str, None, None]:
         """流式发送 messages，逐 token yield。"""
-        stream = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            stream=True,
-        )
+        stream = self._retry(lambda: self.client.chat.completions.create(
+            model=self.model, messages=messages, stream=True,
+        ), "chat_stream")
         for chunk in stream:
             delta = chunk.choices[0].delta.content
             if delta is not None:
@@ -48,12 +57,9 @@ class LLMBase:
 
     def chat_stream_collect(self, messages: list[dict]):
         """流式发送 messages，返回逐 token 的 generator。调用方自行收集完整文本。"""
-        stream = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            stream=True,
-            timeout=120,
-        )
+        stream = self._retry(lambda: self.client.chat.completions.create(
+            model=self.model, messages=messages, stream=True, timeout=120,
+        ), "chat_stream_collect")
         def _gen():
             for chunk in stream:
                 delta = chunk.choices[0].delta.content

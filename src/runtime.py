@@ -4,6 +4,7 @@ from typing import Generator
 from datetime import datetime
 
 from src.session import SessionStore, COMPACTION_THRESHOLD
+from src.tools.shell import set_progress_cb, clear_progress_cb
 from src.context import ContextBuilder
 from src.llm_client import LLMBase
 from src.memory import MemoryStore
@@ -184,6 +185,7 @@ class AgentRuntime:
                     print(f"[agent] tool_call: {tool_name}, args keys: {list(parsed.get('args',{}).keys())}")
                 if on_progress:
                     on_progress(tool_name, "start", str(parsed.get("args", {})))
+                    set_progress_cb(lambda tn, st, dt: on_progress(tn, st, dt))
                 yield {"type": "tool_start", "tool": tool_name, "args": parsed.get("args", {})}
                 session.add("assistant", content)
                 result = self._maybe_approve_and_execute(
@@ -224,12 +226,20 @@ class AgentRuntime:
                 print(f"\n[审批] tool: {tool_name}, args: {tool_args}")
                 c = input("批准? [y/N]: ").strip().lower()
                 if c == 'y':
-                    return f"[已批准] [{tool_name}]: {self.tool_registry.execute(tool_name, tool_args) if self.tool_registry else '[无 registry]'}"
+                    if self.tool_registry:
+                        result = self.tool_registry.execute(tool_name, tool_args)
+                        clear_progress_cb()
+                        return f"[已批准] [{tool_name}]: {result}"
+                    return f"[已批准] [{tool_name}]: [无 registry]"
                 return f"[已拒绝] 用户拒绝了 {tool_name}"
             elif self.mode == "gateway":
                 aid = self.approval_store.create(tool_name, tool_args, session.session_id)
                 return {"approval_required": True, "approval_id": aid, "tool": tool_name, "args": tool_args, "session_id": session.session_id}
-        return f"[{tool_name}]: {self.tool_registry.execute(tool_name, tool_args) if self.tool_registry else '[无 registry]'}"
+        if self.tool_registry:
+            result = self.tool_registry.execute(tool_name, tool_args)
+            clear_progress_cb()
+            return f"[{tool_name}]: {result}"
+        return f"[{tool_name}]: [无 registry]"
 
     def _resume_from_approval(self, session, resume_approval):
         """原始版本，保持兼容。"""
@@ -249,7 +259,11 @@ class AgentRuntime:
             return
         if approved:
             self.approval_store.approve(aid)
-            result = self.tool_registry.execute(a.tool_name, a.tool_args) if self.tool_registry else "[无 registry]"
+            if self.tool_registry:
+                result = self.tool_registry.execute(a.tool_name, a.tool_args)
+                clear_progress_cb()
+            else:
+                result = "[无 registry]"
             session.add("tool", f"[已批准] [{a.tool_name}]: {result}")
         else:
             self.approval_store.deny(aid, reason)
@@ -408,7 +422,6 @@ class AgentRuntime:
         if c == "/compact":
             s = self.session_store.get_active()
             if not s: return "[无会话]"
-            if s.message_count <= COMPACTION_THRESHOLD: return f"[未达阈值] {s.message_count}/{COMPACTION_THRESHOLD}"
             return self.compact_session(s)[1]
         # 检查是否是显式 skill 调用 (/skill-name ...)
         if c.startswith("/skill-") or (len(c) > 1 and self.context_builder.skill_registry and self.context_builder.skill_registry.get(c[1:])):

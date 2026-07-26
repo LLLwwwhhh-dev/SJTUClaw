@@ -1,6 +1,18 @@
 """Shell tools: new_shell + run_command. 持久 shell session，支持多 session 隔离。"""
 
-import subprocess, threading, time, os, re
+import subprocess, threading, time, os, re, select
+
+
+# progress callback for streaming shell output to frontend during execution
+_progress_cb = None
+
+def set_progress_cb(cb):
+    global _progress_cb
+    _progress_cb = cb
+
+def clear_progress_cb():
+    global _progress_cb
+    _progress_cb = None
 
 _SHELLS: dict[str, 'ShellSession'] = {}
 _SHELLS_LOCK = threading.Lock()
@@ -68,6 +80,8 @@ def handler_run(args: dict) -> str:
         return f"[run_command] 失败: shell 已离开 workspace ({cwd_before})"
     result, err = shell.run(command)
     if err: return f"[run_command] 失败: {err}"
+    if isinstance(result, dict) and result.get("timed_out"):
+        return f"[run_command] 超时: shell 已被终止，请重新调用 new_shell 再试（命令: {command[:100]}）"
     cwd_after, _ = shell.pwd()
     parts = [
         f"[run_command] {'成功' if result['success'] else '失败'} command: {result['command']} cwd: {cwd_after}",
@@ -91,15 +105,31 @@ class ShellSession:
                 if '__SHELL_END__' in line: self._done = True
         self.proc = subprocess.Popen(
             ['/bin/bash', '--norc'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            cwd=cwd, text=True, bufsize=1)
+            cwd=cwd, text=True, bufsize=0)
         self._cwd = cwd
         threading.Thread(target=reader, args=(self.proc.stdout,), daemon=True).start()
         threading.Thread(target=reader, args=(self.proc.stderr,), daemon=True).start()
+        # send newline to trigger bash prompt output
+        try: self.proc.stdin.write("\n"); self.proc.stdin.flush()
+        except: pass
         return f"Shell started in {cwd}"
 
-    def run(self, command, timeout=30):
+    def run(self, command, timeout=60):
         marker = f"__MARK_{id(self)}"
         self._done = False; self._output = []
+
+        # drain residual pipe data from previous (possibly timed-out) command
+        try:
+            while True:
+                r, _, _ = select.select([self.proc.stdout, self.proc.stderr], [], [], 0.05)
+                if not r: break
+                for s in r:
+                    try:
+                        data = s.read(4096)
+                        if data: self._output.append(data)
+                    except: pass
+        except: pass
+        self._output = []
 
         try:
             self.proc.stdin.write(f"{command}\necho {marker}$?\necho __SHELL_END__\n")
@@ -107,10 +137,20 @@ class ShellSession:
         except Exception: self.stop(); return None, "Shell 已终止"
 
         start = time.time()
+        elapsed_start = start
         while not self._done:
-            if time.time() - start > timeout:
-                return {"success":False, "command":command, "exit_code":-1, "stdout":"", "stderr":"", "timed_out":True, "truncated":False}, None
-            time.sleep(0.1)
+            elapsed = time.time() - start
+            if elapsed > timeout:
+                if _progress_cb:
+                    _progress_cb("run_command", "running", f"timeout after {timeout}s — killing shell")
+                self.stop()
+                return {"success":False, "command":command, "exit_code":-1, "stdout":"", "stderr":"shell killed after timeout", "timed_out":True, "truncated":False}, None
+            if _progress_cb:
+                with self._lock:
+                    cur_out = "".join(self._output)
+                preview = (cur_out[-100:] if len(cur_out) > 100 else cur_out) or "waiting for output..."
+                _progress_cb("run_command", "running", f"[{int(elapsed)}s] {preview}")
+            time.sleep(1)
 
         with self._lock: output_text = ''.join(self._output)
 

@@ -636,8 +636,8 @@ async function loadShell(){try{const wd=await api("GET","/workspace");const cwd=
 async function runShell(){const cmd=document.getElementById("shCmd").value.trim();if(!cmd)return;const out=document.getElementById("shOutput");const status=document.getElementById("shStatus");const st=document.getElementById("stShell");const inp=document.getElementById("shCmd");out.textContent+="$ "+cmd+"\n";inp.value="";inp.disabled=true;st.textContent="running";try{const d=await api("POST","/shell/run",{command:cmd,session_id:currentSession});if(d.success){out.textContent+=d.stdout+"\n";if(d.stderr)out.textContent+=d.stderr+"\n"}else{out.textContent+="[exit "+d.exit_code+"]\n";if(d.stdout)out.textContent+=d.stdout+"\n";if(d.stderr)out.textContent+=d.stderr+"\n"}if(d.timed_out)out.textContent+="[timeout]\n";if(d.truncated)out.textContent+="[output truncated]\n";status.textContent="Shell active — cwd: "+d.cwd;status.style.color="var(--success)";st.textContent="active"}catch(e){out.textContent+="Error: "+e.message+"\n";st.textContent="error"}inp.disabled=false;inp.focus();out.scrollTop=out.scrollHeight}
 
 // 鈹€鈹€ downloads 鈹€鈹€
-function updateDownloads(text){if(!text)return;const re=/\/dl\/(\w+)/g;let m;while((m=re.exec(text))!==null){const id=m[1];if(!downloads.find(d=>d.id===id)){downloads.push({id,filename:"file-"+id,time:new Date().toLocaleTimeString()})}}}
-async function loadDownloads(){const list=document.getElementById("dlList");if(!downloads.length){list.innerHTML='<div style="color:var(--muted);font-style:italic">No downloads yet</div>';return}list.innerHTML=downloads.map(d=>`<div class="dl-item"><div class="dl-name">${d.filename}</div><span style="font-size:11px;color:var(--muted)">${d.time}</span><a class="dl-btn" href="/dl/${d.id}" target="_blank">Download</a></div>`).join("");document.getElementById("stDl").textContent=downloads.length+" files"}
+function updateDownloads(text){if(!text)return;const re=/\/api\/download\?file=([\w.\-\/]+)/g;let m;while((m=re.exec(text))!==null){const id=m[1];if(!downloads.find(d=>d.id===id)){downloads.push({id,filename:"file-"+id,time:new Date().toLocaleTimeString()})}}}
+async function loadDownloads(){const list=document.getElementById("dlList");if(!downloads.length){list.innerHTML='<div style="color:var(--muted);font-style:italic">No downloads yet</div>';return}list.innerHTML=downloads.map(d=>`<div class="dl-item"><div class="dl-name">${d.filename}</div><span style="font-size:11px;color:var(--muted)">${d.time}</span><a class="dl-btn" href="/api/download?file=${d.filename}" target="_blank">Download</a></div>`).join("");document.getElementById("stDl").textContent=downloads.length+" files"}
 async function uploadFile(file){
   if(!file)return;
   const reader=new FileReader();
@@ -879,6 +879,8 @@ async function toggleTreeDir(el,path){
 // file preview
 function renderMarkdown(text){if(!text)return"";if(typeof marked==="undefined")return linkifyPaths(text,"assistant");try{let raw=marked.parse(text,{breaks:true,gfm:true});return raw}catch(e){return linkifyPaths(text,"assistant")}}
 function linkifyPaths(text,role){
+  // Convert /api/download/xxx to clickable download links
+  text=text.replace(/\/api\/download\?file=([\w.\-\/]+)/g,'<a class="dl-link" href="/api/download?file=$1" target="_blank" style="display:inline-flex;align-items:center;gap:4px;background:var(--primary);color:#fff;padding:3px 10px;border-radius:var(--rounded-pill);font-size:12px;text-decoration:none"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download /api/download/$1</a>');
   if(role==="tool"){
     // Tool messages: 文件: /path/to/file (size) - extract path
     const m=text.match(/^文件:\s*(\S+)\s*\(/);

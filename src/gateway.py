@@ -31,7 +31,7 @@ def create_tool_registry():
     r.register(ToolDefinition("update_file","create or modify files in the workspace. USE THIS TOOL whenever the user asks you to create/generate/write/save a file — do NOT output file content as a chat reply and claim the file was created. operation: create/overwrite/edit/replace. edit/replace needs old_text+new_text. create/overwrite needs content.",{"type":"object","properties":{"path":{"type":"string"},"operation":{"type":"string","description":"create | overwrite | edit | replace"},"content":{"type":"string","description":"file content for create/overwrite"},"old_text":{"type":"string","description":"text to search for (edit/replace)"},"new_text":{"type":"string","description":"replacement text (edit/replace)"}},"required":["path","operation"]}), uh)
     r.register(ToolDefinition("new_shell","start a persistent bash shell session for running commands, executing code, installing packages, compiling, testing, or any terminal-based operation",{"type":"object","properties":{"cwd":{"type":"string"}},"required":[]}), sn)
     r.register(ToolDefinition("run_command","execute a command in the persistent shell session (requires new_shell first)",{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}), sr)
-    r.register(ToolDefinition("create_download","create download link",{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}), dh)
+    r.register(ToolDefinition("create_download","create downloadable link (/api/download/xxx). REQUIRED before providing any download URL. Supply workspace-relative file path. Returns /api/download/xxx which MUST be included verbatim in your reply",{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}), dh)
     r.register(ToolDefinition("web_search","search the web for information. Set source=\"cnki\" for Chinese academic papers",{"type":"object","properties":{"query":{"type":"string","description":"search keywords"},"source":{"type":"string","description":"web or cnki"},"max_results":{"type":"integer","description":"max results, default 5"}},"required":["query"]}), wh)
     r.register(ToolDefinition("read_attachment","read user-uploaded attachment files in current session",{"type":"object","properties":{"filename":{"type":"string","description":"attachment filename"}},"required":["filename"]}), rah)
     return r
@@ -138,7 +138,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 return self._fl(q)
             if p == "/memory/list":
                 return self._ml()
-            if p.startswith("/dl/"):
+            if p.startswith("/api/download/") or p.startswith("/api/download?"):
                 return self._download_file(p)
             self._err("not found", 404)
         except Exception as e:
@@ -408,23 +408,41 @@ class GatewayHandler(BaseHTTPRequestHandler):
 
 
     def _download_file(self, path_str):
-        """Download route /dl/<id>: serve the registered file."""
-        dl_id = path_str.split("/")[-1]
-        if not dl_id:
-            return self._err("missing download id")
-        import mimetypes
-        from src.tools.download import get as get_download
-        file_path = get_download(dl_id)
-        if not file_path:
-            return self._err("download not found or expired", 404)
+        """Download: /api/download/<id> or /api/download?file=<workspace_path>."""
+        q = self._q()
+        file_param = q.get("file", [None])[0]
+
+        if file_param:
+            # Direct file download: resolve path from workspace
+            if not self.workspace or not self.workspace.is_set():
+                return self._err("workspace not set")
+            try:
+                file_path = self.workspace.resolve(file_param)
+            except ValueError as e:
+                return self._err(str(e))
+        else:
+            # Registered download by ID
+            from src.tools.download import get as get_download
+            clean = path_str.rstrip("/")
+            dl_id = clean.split("/")[-1]
+            if not dl_id:
+                return self._err("missing download id")
+            file_path = get_download(dl_id)
+            if not file_path:
+                return self._err("download not found or expired", 404)
+
         if not os.path.exists(file_path):
-            return self._err("file no longer exists", 404)
+            return self._err("file not found", 404)
+        if os.path.isdir(file_path):
+            return self._err("cannot download directory", 400)
+
+        import mimetypes
+        fsize = os.path.getsize(file_path)
+        fname = os.path.basename(file_path)
+        mime, _ = mimetypes.guess_type(file_path)
+        if not mime:
+            mime = "application/octet-stream"
         try:
-            fsize = os.path.getsize(file_path)
-            fname = os.path.basename(file_path)
-            mime, _ = mimetypes.guess_type(file_path)
-            if not mime:
-                mime = "application/octet-stream"
             self.send_response(200)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(fsize))
@@ -437,9 +455,8 @@ class GatewayHandler(BaseHTTPRequestHandler):
                     if not chunk:
                         break
                     self.wfile.write(chunk)
-        except Exception as e:
+        except Exception:
             traceback.print_exc()
-            self._err(str(e), 500)
 
 
     def _ds(self, b):
