@@ -229,6 +229,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self.send_header("Connection", "keep-alive")
             self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
+            self.wfile.flush()
 
             def on_progress(tool_name, status, detail):
                 try:
@@ -307,6 +308,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         self.send_header("Connection", "keep-alive")
         self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
+        self.wfile.flush()
 
         def on_progress(tool_name, status, detail):
             try:
@@ -731,3 +733,4 @@ def main():
         print("\n[gw] stopped")
 
 if __name__ == "__main__": main()
+

@@ -24,6 +24,7 @@ class AgentRuntime:
         self._continuations: dict[str, tuple] = {}
         # 记录本轮用户原始输入（供 skill usage 记录）
         self._current_user_input: str = ""
+        self._denied_this_round: set = set()  # 本轮 agent loop 中已拒绝的工具
 
     def handle_message(self, u):
         self._current_user_input = u
@@ -90,6 +91,7 @@ class AgentRuntime:
         事件类型: token（LLM 输出的 token 片段）、tool_start、tool_end、final、approval_required、error
         """
         session = self._ensure_active_session()
+        self._denied_this_round.clear()
         if resume_approval:
             for event in self._resume_from_approval_stream(session, resume_approval, on_progress):
                 yield event
@@ -209,7 +211,8 @@ class AgentRuntime:
                     )
                     if isinstance(result, dict) and result.get("approval_required"):
                         self._continuations[session.session_id] = (user_input,)
-                        return json.dumps(result, ensure_ascii=False)
+                        yield {"type": "approval_required", "data": json.dumps(result, ensure_ascii=False)}
+                        return
                     session.add("tool", result)
 
             self.session_store._save(session)
@@ -221,6 +224,8 @@ class AgentRuntime:
         return
 
     def _maybe_approve_and_execute(self, tool_name, tool_args, session):
+        if tool_name in DANGEROUS_TOOLS and tool_name in self._denied_this_round:
+            return f"[已拒绝] 本轮已拒绝过 {tool_name}，不再重复请求审批"
         if tool_name in DANGEROUS_TOOLS:
             if self.mode == "cli":
                 print(f"\n[审批] tool: {tool_name}, args: {tool_args}")
@@ -259,6 +264,8 @@ class AgentRuntime:
             return
         if approved:
             self.approval_store.approve(aid)
+            if on_progress:
+                set_progress_cb(lambda tn, st, dt: on_progress(tn, st, dt))
             if self.tool_registry:
                 result = self.tool_registry.execute(a.tool_name, a.tool_args)
                 clear_progress_cb()
@@ -267,6 +274,7 @@ class AgentRuntime:
             session.add("tool", f"[已批准] [{a.tool_name}]: {result}")
         else:
             self.approval_store.deny(aid, reason)
+            self._denied_this_round.add(a.tool_name)
             session.add("tool", f"[已拒绝] 用户拒绝了 {a.tool_name}" + (f": {reason}" if reason else ""))
         self.session_store._save(session)
         max_loops = 10
@@ -312,6 +320,7 @@ class AgentRuntime:
                 tn = parsed["tool"]
                 if on_progress:
                     on_progress(tn, "start", str(parsed.get("args", {})))
+                    set_progress_cb(lambda tn, st, dt: on_progress(tn, st, dt))
                 yield {"type": "tool_start", "tool": tn, "args": parsed.get("args", {})}
                 result = self._maybe_approve_and_execute(tn, parsed.get("args",{}), session)
                 if isinstance(result, dict) and result.get("approval_required"):
@@ -326,6 +335,7 @@ class AgentRuntime:
                     tn = call["tool"]
                     if on_progress:
                         on_progress(tn, "start", str(call.get("args", {})))
+                    set_progress_cb(lambda tn, st, dt: on_progress(tn, st, dt))
                     yield {"type": "tool_start", "tool": tn, "args": call.get("args", {})}
                     result = self._maybe_approve_and_execute(tn, call.get("args",{}), session)
                     if isinstance(result, dict) and result.get("approval_required"):
@@ -336,6 +346,13 @@ class AgentRuntime:
                         on_progress(tn, "end", result[:200] if len(result) > 200 else result)
                     yield {"type": "tool_end", "tool": tn, "result_preview": (result[:200] if len(result) > 200 else result)}
             self.session_store._save(session)
+
+
+        # 循环耗尽，强制结束
+        session.add("assistant", "[系统] 处理步骤过多，已自动终止。请重新描述你的需求。")
+        self.session_store._save(session)
+        yield {"type": "final", "content": "[系统] 处理步骤过多，已自动终止。请重新描述你的需求。"}
+        return
 
     def _parse_output(self, content):
         if not content or not content.strip(): return {"type":"final","content":content or ""}

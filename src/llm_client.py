@@ -42,7 +42,7 @@ class LLMBase:
     def chat(self, messages: list[dict]) -> str:
         """发送 messages 给模型，返回完整回复。"""
         return self._retry(lambda: self.client.chat.completions.create(
-            model=self.model, messages=messages, timeout=120,
+            model=self.model, messages=messages, timeout=60,
         ), "chat").choices[0].message.content
 
     def chat_stream(self, messages: list[dict]) -> Generator[str, None, None]:
@@ -58,7 +58,7 @@ class LLMBase:
     def chat_stream_collect(self, messages: list[dict]):
         """流式发送 messages，返回逐 token 的 generator。调用方自行收集完整文本。"""
         stream = self._retry(lambda: self.client.chat.completions.create(
-            model=self.model, messages=messages, stream=True, timeout=120,
+            model=self.model, messages=messages, stream=True, timeout=60,
         ), "chat_stream_collect")
         def _gen():
             for chunk in stream:

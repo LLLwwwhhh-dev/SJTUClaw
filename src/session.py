@@ -13,8 +13,8 @@ from typing import Optional
 
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "sessions")
-COMPACTION_THRESHOLD = 20
-KEEP_RECENT = 6
+COMPACTION_THRESHOLD = 30
+KEEP_RECENT = 10
 
 
 @dataclass

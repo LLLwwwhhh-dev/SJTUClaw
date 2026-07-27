@@ -471,14 +471,15 @@ async function sendMsg(){
 
   try{
     if(currentController)currentController.abort();
-    currentController=new AbortController();
+    const ctrl=new AbortController();
+    currentController=ctrl;
     await loadSkills();
 
     const response=await fetch("/chat/stream",{
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({message:sendMsgText,session_id:currentSession}),
-      signal:currentController.signal
+      signal:ctrl.signal
     });
 
     if(!response.ok){
@@ -562,6 +563,7 @@ async function sendMsg(){
               await loadSessions();
               updateDownloads(finalContent||assistantText);
               // 立即重置状态，隐藏 stop 按钮
+              ctrl.abort();
               loading=false;
               document.getElementById("sendBtn").disabled=false;
               document.getElementById("stopBtn").style.display="none";
@@ -701,13 +703,23 @@ async function deny(aid){respondApproval(aid,false)}
 
 async function respondApproval(aid,approved){
   const card=document.querySelector(".approval-card");
-  if(card){
-    card.querySelectorAll("button").forEach(b=>b.disabled=true);
-    const act=card.querySelector(".ap-actions");
-    if(act)act.innerHTML='<div class="loading"></div> <span style="font-size:12px;color:var(--muted)">Processing...</span>';
-  }
   const reason=document.getElementById("reason_"+aid)?.value||"";
+  const statusLabel=approved?"已批准，正在执行...":"已拒绝，正在继续...";
+
+  // 立即移除审批卡片
+  if(card)card.remove();
+  loading=true;document.getElementById("sendBtn").disabled=true;document.getElementById("stopBtn").style.display="inline-block";
+  const fetchTimer=setTimeout(()=>{statusDiv.innerHTML='<span style="color:var(--muted)">执行时间较长，请耐心等待... ('+statusLabel+')</span>';},8000);
+
   const chat=document.getElementById("chatMsgs");
+
+  // 创建状态气泡（出错时会变成错误提示）
+  const statusDiv=document.createElement("div");
+  statusDiv.style.cssText="text-align:center;padding:6px;font-size:12px;color:var(--muted);margin:4px auto;max-width:720px";
+  statusDiv.innerHTML='<div class="loading" style="display:inline-block;width:10px;height:10px;margin-right:6px"></div> '+statusLabel;
+  chat.appendChild(statusDiv);
+  chat.scrollTop=chat.scrollHeight;
+
 
   // 创建新的 streaming 容器用于审批后的回复
   const streamDiv=document.createElement("div");
@@ -725,13 +737,14 @@ async function respondApproval(aid,approved){
 
   try{
     if(currentController)currentController.abort();
-    currentController=new AbortController();
+    const ctrl=new AbortController();
+    currentController=ctrl;
 
     const response=await fetch("/approval/respond/stream",{
       method:"POST",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({approval_id:aid,approved,reason}),
-      signal:currentController.signal
+      signal:ctrl.signal
     });
 
     if(!response.ok){
@@ -739,7 +752,9 @@ async function respondApproval(aid,approved){
       throw new Error(err.error||"HTTP "+response.status);
     }
 
-    if(card)card.remove();
+    // 连接成功，清除状态气泡
+    clearTimeout(fetchTimer);
+    statusDiv.remove();
 
     const reader=response.body.getReader();
     const decoder=new TextDecoder();
@@ -778,6 +793,12 @@ async function respondApproval(aid,approved){
             case "tool_end":
               if(toolStatusDiv){toolStatusDiv.innerHTML='\u2713 '+esc(event.tool)+' done';setTimeout(()=>{if(toolStatusDiv)toolStatusDiv.style.display="none"},2000);}
               if(event.result_preview)toolMessages.push({tool:event.tool,preview:event.result_preview});
+            case "tool_progress":
+              if(toolStatusDiv){
+                const st=event.status==="start"?"Running":"Done";
+                toolStatusDiv.innerHTML=st+": "+esc(event.tool)+" — "+esc((event.detail||"").slice(0,80));
+              }
+              break;
               break;
             case "final":
               streamDiv.remove();
@@ -816,14 +837,13 @@ async function respondApproval(aid,approved){
     if(e.name!=="AbortError"){
       streamDiv.remove();
       chat.innerHTML+=msgHtml("assistant","error: "+e.message);
-      if(card){
-        card.querySelectorAll("button").forEach(b=>b.disabled=false);
-        const act=card.querySelector(".ap-actions");
-        if(act)act.innerHTML='<button class="ap-approve" data-aid="'+escAttr(aid)+'" onclick="approve(this.dataset.aid)">Approve</button><button class="ap-deny" data-aid="'+escAttr(aid)+'" onclick="deny(this.dataset.aid)">Deny</button><input type="text" id="reason_'+aid+'" placeholder="Reason (optional)" style="width:120px">';
-      }
+      clearTimeout(fetchTimer);
+      statusDiv.innerHTML='<span style="color:var(--error)">\u26a0 '+esc(e.message)+'</span>';
+      setTimeout(()=>statusDiv.remove(),8000);
     }
   }finally{
     currentController=null;
+    loading=false;document.getElementById("sendBtn").disabled=false;document.getElementById("stopBtn").style.display="none";
   }
 }
 
