@@ -90,6 +90,15 @@ class GatewayHandler(BaseHTTPRequestHandler):
         try:
             p = urlparse(self.path).path
             q = self._q()
+            if p.startswith("/api/download"):
+                f = q.get("file", [None])[0]
+                if f:
+                    return self._dl_serve(f)
+                dl_id = p.rstrip("/").split("/")[-1]
+                if dl_id and dl_id != "download":
+                    return self._download_file(p)
+                return self._err("missing download id or file parameter")
+
             if p in ("/","/index.html"):
                 return self._html(WEB_HTML)
             if p == "/health":
@@ -145,10 +154,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 return self._fl(q)
             if p == "/memory/list":
                 return self._ml()
-            if p == "/api/download" and q.get("file"):
-                return self._dl_serve(q.get("file")[0])
-            if p.startswith("/api/download/"):
-                return self._download_file(p)
+
             self._err("not found", 404)
         except Exception as e:
             traceback.print_exc()
