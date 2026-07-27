@@ -31,7 +31,7 @@ def create_tool_registry():
     r.register(ToolDefinition("update_file","create or modify files in the workspace. USE THIS TOOL whenever the user asks you to create/generate/write/save a file — do NOT output file content as a chat reply and claim the file was created. operation: create/overwrite/edit/replace. edit/replace needs old_text+new_text. create/overwrite needs content.",{"type":"object","properties":{"path":{"type":"string"},"operation":{"type":"string","description":"create | overwrite | edit | replace"},"content":{"type":"string","description":"file content for create/overwrite"},"old_text":{"type":"string","description":"text to search for (edit/replace)"},"new_text":{"type":"string","description":"replacement text (edit/replace)"}},"required":["path","operation"]}), uh)
     r.register(ToolDefinition("new_shell","start a persistent bash shell session for running commands, executing code, installing packages, compiling, testing, or any terminal-based operation",{"type":"object","properties":{"cwd":{"type":"string"}},"required":[]}), sn)
     r.register(ToolDefinition("run_command","execute a command in the persistent shell session (requires new_shell first)",{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}), sr)
-    r.register(ToolDefinition("create_download","create downloadable link (/api/download/xxx). REQUIRED before providing any download URL. Supply workspace-relative file path. Returns /api/download/xxx which MUST be included verbatim in your reply",{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}), dh)
+    r.register(ToolDefinition("create_download","register a workspace file for download. Use only when user needs a permanent download link. For simple downloads, just output /api/download?file=PATH directly",{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}), dh)
     r.register(ToolDefinition("web_search","search the web for information. Set source=\"cnki\" for Chinese academic papers",{"type":"object","properties":{"query":{"type":"string","description":"search keywords"},"source":{"type":"string","description":"web or cnki"},"max_results":{"type":"integer","description":"max results, default 5"}},"required":["query"]}), wh)
     r.register(ToolDefinition("read_attachment","read user-uploaded attachment files in current session",{"type":"object","properties":{"filename":{"type":"string","description":"attachment filename"}},"required":["filename"]}), rah)
     return r
@@ -98,7 +98,14 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 return self._json({"sessions":[s.to_dict() for s in self.runtime.session_store.list_all()]})
             if p == "/messages":
                 sid = q.get("session_id",[None])[0]
-                s = self.runtime.session_store.get(sid) if sid else self.runtime.session_store.get_active()
+                store = self.runtime.session_store
+                if sid:
+                    store.reload(sid)
+                else:
+                    active = store.get_active()
+                    if active:
+                        store.reload(active.session_id)
+                s = store.get(sid) if sid else store.get_active()
                 return self._json({"messages":s.to_list() if s else[],"session_id":s.session_id if s else"","title":s.title if s else"","message_count":s.message_count if s else 0})
             if p == "/attachments/raw":
                 return self._araw(q)
@@ -138,7 +145,9 @@ class GatewayHandler(BaseHTTPRequestHandler):
                 return self._fl(q)
             if p == "/memory/list":
                 return self._ml()
-            if p.startswith("/api/download/") or p.startswith("/api/download?"):
+            if p == "/api/download" and q.get("file"):
+                return self._dl_serve(q.get("file")[0])
+            if p.startswith("/api/download/"):
                 return self._download_file(p)
             self._err("not found", 404)
         except Exception as e:
@@ -207,6 +216,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
             return
 
         try:
+            store.reload(s.session_id)
             s = store.get(s.session_id) or s
             store._active_id = s.session_id
             atts = _aload(s.session_id)
@@ -264,6 +274,7 @@ class GatewayHandler(BaseHTTPRequestHandler):
         # 防止并发请求导致 session 状态错乱
         lock = self._session_locks.setdefault(s.session_id, threading.Lock())
         with lock:
+            store.reload(s.session_id)
             # 重新加载最新 session（可能被其他线程更新过）
             s = store.get(s.session_id) or s
             store._active_id = s.session_id
@@ -407,35 +418,36 @@ class GatewayHandler(BaseHTTPRequestHandler):
             self._err(str(e), 500)
 
 
-    def _download_file(self, path_str):
-        """Download: /api/download/<id> or /api/download?file=<workspace_path>."""
-        q = self._q()
-        file_param = q.get("file", [None])[0]
-
-        if file_param:
-            # Direct file download: resolve path from workspace
-            if not self.workspace or not self.workspace.is_set():
-                return self._err("workspace not set")
-            try:
-                file_path = self.workspace.resolve(file_param)
-            except ValueError as e:
-                return self._err(str(e))
-        else:
-            # Registered download by ID
-            from src.tools.download import get as get_download
-            clean = path_str.rstrip("/")
-            dl_id = clean.split("/")[-1]
-            if not dl_id:
-                return self._err("missing download id")
-            file_path = get_download(dl_id)
-            if not file_path:
-                return self._err("download not found or expired", 404)
-
-        if not os.path.exists(file_path):
-            return self._err("file not found", 404)
-        if os.path.isdir(file_path):
+    def _dl_serve(self, file_path_str):
+        """Serve a workspace file directly by its relative path."""
+        if not self.workspace or not self.workspace.is_set():
+            return self._err("workspace not set")
+        try:
+            full = self.workspace.resolve(file_path_str)
+        except ValueError as e:
+            return self._err(str(e))
+        if not os.path.exists(full):
+            return self._err(f"file not found: {file_path_str}", 404)
+        if os.path.isdir(full):
             return self._err("cannot download directory", 400)
+        self._send_file(full)
 
+    def _download_file(self, path_str):
+        """Download route: /api/download/<id>"""
+        from src.tools.download import get as get_download
+        clean = path_str.rstrip("/")
+        dl_id = clean.split("/")[-1]
+        if not dl_id:
+            return self._err("missing download id")
+        file_path = get_download(dl_id)
+        if not file_path:
+            return self._err("download not found or expired", 404)
+        if not os.path.exists(file_path):
+            return self._err("file no longer exists", 404)
+        self._send_file(file_path)
+
+    def _send_file(self, file_path):
+        """Stream a file as HTTP download response."""
         import mimetypes
         fsize = os.path.getsize(file_path)
         fname = os.path.basename(file_path)

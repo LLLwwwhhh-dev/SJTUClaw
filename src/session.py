@@ -163,6 +163,37 @@ class SessionStore:
         except Exception:
             pass
 
+    def reload(self, session_id: str):
+        """从磁盘重新加载指定 session，原地更新内存中的对象。
+
+        用于多进程场景（CLI + Web 同时运行）下同步对方的写入。
+        """
+        filepath = self._file_path(session_id)
+        if not os.path.exists(filepath):
+            return  # 文件不存在，保持内存状态不变
+        try:
+            with open(filepath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            fresh = Session.from_dict(data)
+        except Exception:
+            return  # 解析失败，保持内存状态不变
+        existing = self._sessions.get(session_id)
+        if existing is None:
+            self._sessions[session_id] = fresh
+        else:
+            # 原地更新，保证外部持有的引用也反映最新数据
+            existing.title = fresh.title
+            existing.messages.clear()
+            existing.messages.extend(fresh.messages)
+            existing.summary = fresh.summary
+            existing.skill_usages.clear()
+            existing.skill_usages.extend(fresh.skill_usages)
+            existing.updated_at = fresh.updated_at
+
+    def reload_all(self):
+        """从磁盘重新加载所有 session。"""
+        self._load_all()
+
     @property
     def active_id(self) -> Optional[str]:
         return self._active_id

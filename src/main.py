@@ -42,7 +42,7 @@ def create_tool_registry():
     r.register(ToolDefinition("read_file","read file",{"type":"object","properties":{"path":{"type":"string"}},"required":[]}), rh)
     r.register(ToolDefinition("update_file","modify/create files in workspace",{"type":"object","properties":{"path":{"type":"string"},"operation":{"type":"string"},"content":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","operation"]}), uh)
     r.register(ToolDefinition("new_shell","start persistent shell in workspace",{"type":"object","properties":{"cwd":{"type":"string"}},"required":[]}), sn)
-    r.register(ToolDefinition("run_command","run command in current shell",{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}), sr); r.register(ToolDefinition("create_download","create downloadable link (/api/download/xxx). REQUIRED before providing any download URL. Supply workspace-relative file path. Returns /api/download/xxx which MUST be included verbatim in your reply",{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}), dh)
+    r.register(ToolDefinition("run_command","run command in current shell",{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}), sr); r.register(ToolDefinition("create_download","register a workspace file for download. Use only when user needs a permanent download link. For simple downloads, just output /api/download?file=PATH directly",{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}), dh)
     r.register(ToolDefinition("web_search","search the web for information. Set source=\"cnki\" for Chinese academic papers",{"type":"object","properties":{"query":{"type":"string","description":"search keywords"},"source":{"type":"string","description":"web or cnki"},"max_results":{"type":"integer","description":"max results, default 5"}},"required":["query"]}), wh)
     r.register(ToolDefinition("read_attachment","read user-uploaded attachment files in current session",{"type":"object","properties":{"filename":{"type":"string","description":"attachment filename"}},"required":["filename"]}), rah)
     return r
@@ -74,7 +74,7 @@ def build_runtime(model_name=DEFAULT_MODEL, workspace=None):
     store = SessionStore(); mem = MemoryStore(); tools = create_tool_registry()
     skill_registry = SkillRegistry(SKILLS_DIR)
     ctx = ContextBuilder(load_system_prompt(), load_soul(), mem, tools, workspace=workspace, skill_registry=skill_registry)
-    return AgentRuntime(store, ctx, llm, mem, tools), workspace
+    return AgentRuntime(store, ctx, llm, mem, tools, mode="cli"), workspace
 
 def run_cli(runtime, workspace):
     if not runtime.session_store.list_all():
