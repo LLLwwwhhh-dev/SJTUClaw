@@ -30,69 +30,41 @@ pip3 install python-pptx Pillow cairosvg --break-system-packages
 
 ### 生成方式
 
-**直接使用 python-pptx 库生成 PPT**，不要走 ppt-master 的复杂 SVG 管线。
+**使用 ppt-master 的 SVG→PPTX 管线生成 PPT**。ppt-master 是一个 AI 驱动的多格式内容生成系统，将源文档转换为高质量 SVG 页面并通过多角色协作导出为 PPTX。
+
+核心管线：`源文档 → 创建项目 → [模板] → 策略师 → [图片生成] → 执行器 → 实时预览 → 质检 → 后处理 → 导出 PPTX`
 
 核心步骤：
 
-1. **确认主题和结构**：与用户确认 PPT 主题、页数、风格要求
-2. **编写 Python 脚本**：使用 python-pptx 创建幻灯片，设置布局、标题、内容、图片等
-3. **执行脚本生成 PPTX**：`python3 <脚本路径>`
-4. **验证文件存在**：`ls -la <输出路径>`
-5. **提供下载**：使用 `create_download` 工具创建下载链接
+1. **加载 ppt-master skill**：读取 `${PPT_DIR}/skills/ppt-master/SKILL.md` 获取完整工作流指令
+2. **确认主题和结构**：与用户确认 PPT 主题、页数、风格要求
+3. **按 ppt-master 管线执行**：严格遵循 ppt-master skill 中定义的串行管线（策略师 → 执行器 → 质检 → 导出）
+4. **生成 PPTX**：通过 ppt-master 管线最终输出 .pptx 文件到 workspace
+5. **验证并提供下载**：确认文件存在后使用 `create_download` 创建下载链接
 
-### python-pptx 示例结构
+### 关键约束
 
-```python
-from pptx import Presentation
-from pptx.util import Inches, Pt
-from pptx.enum.text import PP_ALIGN
-from pptx.dml.color import RGBColor
+**必须遵守 ppt-master skill 的全局执行纪律：**
 
-prs = Presentation()
-prs.slide_width = Inches(13.333)
-prs.slide_height = Inches(7.5)
+- 严格串行执行，不可跨阶段打包
+- 策略师确认阶段为 ⛔ 阻塞点，必须等待用户明确确认
+- SVG 必须手写，禁止脚本批量生成
+- 页面必须逐页顺序生成，禁止分组批处理
+- 每页生成前必须 `read_file <project_path>/spec_lock.md` 获取设计规范
 
-# 每页幻灯片
-slide_layout = prs.slide_layouts[6]  # 空白布局
-slide = prs.slides.add_slide(slide_layout)
+### 设计原则（继承自 ppt-master）
 
-# 添加标题
-left, top, width, height = Inches(1), Inches(0.5), Inches(11), Inches(1.5)
-txBox = slide.shapes.add_textbox(left, top, width, height)
-tf = txBox.text_frame
-tf.word_wrap = True
-p = tf.paragraphs[0]
-p.text = "标题"
-p.font.size = Pt(44)
-p.font.bold = True
-p.font.color.rgb = RGBColor(0x1a, 0x1a, 0x2e)
-p.alignment = PP_ALIGN.LEFT
-
-# 添加内容
-left2, top2 = Inches(1), Inches(2.5)
-txBox2 = slide.shapes.add_textbox(left2, top2, Inches(11), Inches(4))
-tf2 = txBox2.text_frame
-tf2.word_wrap = True
-p2 = tf2.paragraphs[0]
-p2.text = "内容段落"
-p2.font.size = Pt(20)
-p2.space_after = Pt(12)
-
-# 保存
-prs.save("{workspace}/output.pptx")
-print("PPT saved")
-```
-
-### 设计原则
-
-- 使用 16:9 比例 (13.333 x 7.5 inches)
-- 背景色建议深色主题（如 #1a1a2e）配浅色文字
-- 标题 36-48pt，正文 18-24pt
+- 宽屏 16:9 比例
+- 遵循 ppt-master 的模板系统和设计规范
+- 颜色、字体、图标来自 spec_lock.md，不可凭空编造
 - 每页信息量适中，避免大段文字
-- 颜色搭配简洁，不超过 3-4 种主色
 
 ### 完成后
 
 - `read_file` 验证文件存在
 - `create_download` 创建下载链接
 - 告知用户页数和文件路径
+
+### 在线预览
+
+生成完成后，可在 `${PPT_DIR}/index.html` 打开 ppt-master Web 界面进行在线预览和翻页查看。
